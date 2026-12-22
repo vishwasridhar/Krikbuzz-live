@@ -25,6 +25,8 @@
 
 - `GET /api/health` — health check
 - `POST /api/auth/signup` — create a fan account and return a JWT
+- `POST /api/auth/login` — log in and return a JWT (valid for 7 days)
+- `GET /api/admin/test` — temporary admin check; needs `Authorization: Bearer <token>` (401 without a valid token, 403 for fans)
 
 ### Signup request
 
@@ -38,12 +40,17 @@
 
 Successful signup returns HTTP `201` with a JWT and a public user object. The password is never returned. Public signup always assigns the `fan` role; admin privileges must be granted through a trusted administrative process.
 
-## Tests
+### Login request
 
-Run:
-
-```bash
-npm test
+```json
+{
+  "email": "fan@example.com",
+  "password": "a-strong-password"
+}
 ```
+
+Successful login returns HTTP `200` with a message, a JWT and the public user object. Missing fields return `400`; a wrong email or password returns `401`.
+
+## Environment files
 
 The `.env` file and `node_modules` directory are excluded from version control. Never share real database credentials or JWT secrets.
