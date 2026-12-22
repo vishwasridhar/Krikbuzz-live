@@ -1,0 +1,85 @@
+const express = require("express");
+const router = express.Router();
+
+const Match = require("../models/match");
+const Ball = require("../models/ball");
+
+// GET /api/matches
+// Return all available matches.
+router.get("/", async (req, res, next) => {
+  try {
+    let demoMatch = await Match.findOne({ matchId: "demo" });
+
+    // Create the default CSK vs MI demo match if it doesn't exist.
+    if (!demoMatch) {
+      demoMatch = await Match.create({
+        matchId: "demo",
+        teams: {
+          home: {
+            name: "Chennai Super Kings",
+            shortName: "CSK",
+          },
+          away: {
+            name: "Mumbai Indians",
+            shortName: "MI",
+          },
+        },
+        format: "T20",
+        totalOvers: 20,
+        status: "live",
+      });
+    }
+
+    const matches = await Match.find().sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: matches.length,
+      matches,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/matches/:id/balls?since=0
+// Return balls after the requested sequence number.
+router.get("/:id/balls", async (req, res, next) => {
+  try {
+    const since = req.query.since === undefined ? 0 : Number(req.query.since);
+
+    if (!Number.isSafeInteger(since) || since < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "since must be a non-negative integer.",
+      });
+    }
+
+    const match = await Match.findOne({
+      matchId: req.params.id,
+    });
+
+    if (!match) {
+      return res.status(404).json({
+        success: false,
+        message: "Match not found.",
+      });
+    }
+
+    const balls = await Ball.find({
+      matchId: match._id,
+      seq: { $gt: since },
+    }).sort({ seq: 1 });
+
+    return res.status(200).json({
+      success: true,
+      matchId: match.matchId,
+      count: balls.length,
+      balls,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+module.exports = router;

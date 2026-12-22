@@ -13,12 +13,14 @@ const {
 
 const app = express();
 const authRoutes = require("./routes/auth");
+const matchRoutes = require("./routes/matches");
 
 // Common middleware must run before the API routes.
 app.use(helmet());
 app.use(cors());
 app.use(express.json({ limit: "10kb" }));
 app.use(morgan("dev"));
+app.use("/api/matches", matchRoutes);
 
 // Required health-check endpoint.
 app.get("/api/health", (req, res) => {
