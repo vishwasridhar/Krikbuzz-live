@@ -15,12 +15,21 @@ const {
 
 const Match = require("./models/match");
 const Ball = require("./models/ball");
+const Prediction = require("./models/prediction");
 
 const app = express();
 const server = http.createServer(app);
 
 const authRoutes = require("./routes/auth");
 const matchRoutes = require("./routes/matches");
+const predictionRoutes = require("./routes/predictions");
+const leaderboardRoutes = require("./routes/leaderboard");
+const chatRoutes = require("./routes/chat");
+
+const {
+  handlePredictionSettlement,
+  reconcilePredictions,
+} = require("./services/predictionScoring");
 
 const { startBallSimulator } = require("./services/ballSimulator");
 
@@ -54,6 +63,9 @@ app.get("/api/health", (req, res) => {
 // API routes
 app.use("/api/auth", authRoutes);
 app.use("/api/matches", matchRoutes);
+app.use("/api/predictions", predictionRoutes);
+app.use("/api/leaderboard", leaderboardRoutes);
+app.use("/api/chat", chatRoutes);
 
 // Admin test route
 app.get("/api/admin/test", authenticateToken, requireAdmin, (req, res) => {
@@ -112,6 +124,8 @@ function handleBallCommitted(event) {
 }
 
 simulatorEvents.on(BALL_COMMITTED, handleBallCommitted);
+// Registered after the WebSocket listener; runs asynchronously.
+simulatorEvents.on(BALL_COMMITTED, handlePredictionSettlement);
 
 // WebSocket connection
 wss.on("connection", async (ws, request) => {
@@ -317,6 +331,16 @@ async function startServer() {
 
   console.log("MongoDB connected successfully");
 
+  // The unique index must exist before the first prediction is accepted.
+  await Prediction.init();
+
+  // Settle cycles that finished while settlement was missed.
+  try {
+    await reconcilePredictions();
+  } catch (error) {
+    console.error("Prediction reconciliation error:", error.message);
+  }
+
   server.on("error", (error) => {
     console.error("Server error:", error.message);
   });
@@ -336,6 +360,7 @@ async function shutdown() {
   clearInterval(heartbeatInterval);
 
   simulatorEvents.off(BALL_COMMITTED, handleBallCommitted);
+  simulatorEvents.off(BALL_COMMITTED, handlePredictionSettlement);
 
   for (const ws of wss.clients) {
     ws.close(1001, "Server shutting down");

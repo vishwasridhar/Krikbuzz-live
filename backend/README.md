@@ -36,6 +36,11 @@ Requires Node.js 20 or newer and a MongoDB **replica set** (MongoDB Atlas qualif
 - `GET /api/matches` — all matches, including live score, innings, target and results
 - `GET /api/matches/demo/balls?since=0` — deliveries with `seq` greater than `since`
 - `GET /api/admin/test` — temporary admin check; needs `Authorization: Bearer <token>` (401 without a valid token, 403 for fans)
+- `POST /api/predictions` — predict the winner (`matchId`, `predictedWinner`); token required; closes when the second innings starts
+- `GET /api/predictions/:matchId` — your own predictions; token required
+- `GET /api/leaderboard?limit=50` — public ranking by prediction points (correct winner = 10; ties in points sort by username)
+- `POST /api/chat/:matchId` — send a message (1–500 characters); token required; at most 5 per 10 s, no identical message within 30 s
+- `GET /api/chat/:matchId?limit=30&before=<nextCursor>` — chat history, oldest to newest within a page (max 50); token required
 
 ### Signup request
 
