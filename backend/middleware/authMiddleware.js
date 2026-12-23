@@ -16,6 +16,12 @@ const authenticateToken = async (req, res, next) => {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
+    // Validate the userId inside the token
+    if (!decoded.userId) {
+      return res.status(401).json({
+        message: "Invalid or expired token.",
+      });
+    }
     // Fetch the current user and role from MongoDB
     const user = await User.findById(decoded.userId).select("-password");
 

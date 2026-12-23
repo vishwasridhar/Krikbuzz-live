@@ -14,6 +14,7 @@ const {
 const app = express();
 const authRoutes = require("./routes/auth");
 const matchRoutes = require("./routes/matches");
+const { startBallSimulator } = require("./services/ballSimulator");
 
 // Common middleware must run before the API routes.
 app.use(helmet());
@@ -75,6 +76,8 @@ async function startServer() {
 
   app.listen(PORT, () => {
     console.log(`server running on port ${PORT}`);
+
+    startBallSimulator();
   });
 }
 
