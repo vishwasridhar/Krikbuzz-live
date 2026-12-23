@@ -2,6 +2,8 @@
 
 ## Setup
 
+Requires Node.js 20 or newer and a MongoDB **replica set** (MongoDB Atlas qualifies). The simulator uses transactions, which a standalone `mongod` does not support.
+
 1. Open a terminal in the `backend` folder.
 2. Install dependencies:
 
@@ -14,7 +16,12 @@
    PORT=5000
    MONGO_URI=your_mongodb_connection_string
    JWT_SECRET=use_a_long_random_secret_here
+   SIMULATOR_INTERVAL_MS=3000
+   INNINGS_BREAK_MS=300000
+   MATCH_RESET_DELAY_MS=10000
    ```
+
+   The last three are optional; the values shown are the defaults. `INNINGS_BREAK_MS=300000` is a five-minute innings break. A value in your `.env` overrides the default.
 4. Start the development server:
 
    ```bash
@@ -26,6 +33,8 @@
 - `GET /api/health` — health check
 - `POST /api/auth/signup` — create a fan account and return a JWT
 - `POST /api/auth/login` — log in and return a JWT (valid for 7 days)
+- `GET /api/matches` — all matches, including live score, innings, target and results
+- `GET /api/matches/demo/balls?since=0` — deliveries with `seq` greater than `since`
 - `GET /api/admin/test` — temporary admin check; needs `Authorization: Bearer <token>` (401 without a valid token, 403 for fans)
 
 ### Signup request
@@ -50,6 +59,75 @@ Successful signup returns HTTP `201` with a JWT and a public user object. The pa
 ```
 
 Successful login returns HTTP `200` with a message, a JWT and the public user object. Missing fields return `400`; a wrong email or password returns `401`.
+
+## Demo match simulator
+
+CSK bats first, then MI chases. An innings ends at 10 wickets, 20 overs, or (second innings) when the target is reached. The cycle then repeats forever:
+
+`first_innings → innings_break → second_innings → match_break → first_innings …`
+
+The current step is stored on the match (`phase`, `nextActionAt`), so a restart resumes where it left off. A restart during a break waits only for the remaining time. Changing `INNINGS_BREAK_MS` does not move a break that has already started.
+
+| Match field | Meaning |
+| --- | --- |
+| `cycle` | Demo match number, increases by one each cycle |
+| `currentInnings`, `score` | Active innings and its score |
+| `innings.first`, `innings.second` | Score of each innings |
+| `overs` | Added to `score` and both innings in `GET /api/matches` (not stored) |
+| `target` | First-innings runs + 1 |
+| `status` | `live`, or `completed` only during the match break |
+| `winner`, `resultType`, `result` | Set at the end of a cycle |
+| `recentResults` | The last 20 finished cycles |
+| `lastSeq` | Latest ball sequence number; never reset |
+
+Each ball carries `cycle`, `innings` and `seq`. Balls stored before this version have no `cycle`.
+
+Scoring notes: only legal deliveries are generated. A winning boundary counts in full, so the chasing score can finish above the target. Players are placeholders (`CSK Batter 1`, `MI Bowler 2`) and strike rotation is not modelled.
+
+### WebSocket hook (not implemented yet)
+
+```js
+const { simulatorEvents, BALL_COMMITTED } = require("./services/simulatorEvents");
+simulatorEvents.on(BALL_COMMITTED, (payload) => { /* broadcast */ });
+```
+
+It fires only after the transaction commits. Payload: `matchId`, `matchObjectId`, `cycle`, `seq`, `innings`, `over` (0-based), `ball`, `batsman`, `bowler`, `runs`, `extraType`, `wicket`, `scoreboard`, `target`, `runsRequired`, `ballsRemaining`, `status`, `phase`, `result`. Phase changes without a ball (innings start, new cycle) emit no event yet. A client that misses events can catch up with `?since=<last seq>`.
+
+## Testing with Postman
+
+Base URL: `http://localhost:5000`
+
+1. `GET /api/health` → `200`.
+2. `POST /api/auth/signup` with the JSON below → `201`, role `fan` (even if you send `"role": "admin"`).
+3. `POST /api/auth/login` → `200`; copy the `token`.
+4. `GET /api/admin/test` with no token → `401`; with **Authorization → Bearer Token** → `403`.
+5. In Atlas, change that user's `role` to `admin` in the `users` collection and repeat → `200`.
+6. `GET /api/matches` → check `score`, `phase`, `target`; send again after a few seconds.
+7. `GET /api/matches/demo/balls?since=<lastSeq>` → only newer balls.
+
+To see whole matches quickly, set `SIMULATOR_INTERVAL_MS=100`, `INNINGS_BREAK_MS=2000` and `MATCH_RESET_DELAY_MS=2000`, then restart. Restore the defaults afterwards.
+
+## Automated tests
+
+```bash
+npm test
+```
+
+This runs the auth and scoring tests. The database tests are skipped unless `MONGO_TEST_URI` points to a throwaway database whose name contains `test`. **That database is dropped.**
+
+```bash
+# macOS / Linux
+MONGO_TEST_URI="mongodb+srv://user:pass@cluster/krk_test" npm test
+```
+
+```powershell
+# Windows PowerShell
+$env:MONGO_TEST_URI="mongodb+srv://user:pass@cluster/krk_test"; npm test
+```
+
+## Storage growth
+
+The demo never stops and ball history is never deleted: roughly 20,000 balls and about 13 MB (data plus indexes) per day of continuous running with the default delays. A 512 MB Atlas free cluster would fill in about five to six weeks. Stop the server when not demonstrating, or decide on an archiving policy. `balls?since=0` returns the whole history, so clients should pass their latest `seq`.
 
 ## Environment files
 

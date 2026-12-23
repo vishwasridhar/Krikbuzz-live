@@ -74,7 +74,13 @@ async function startServer() {
   await mongoose.connect(mongoUri);
   console.log("mongodb connected successfully");
 
-  app.listen(PORT, () => {
+  app.listen(PORT, (error) => {
+    // Express 5 reports errors such as "port in use" here.
+    if (error) {
+      console.error("server startup failed:", error.message);
+      process.exit(1);
+    }
+
     console.log(`server running on port ${PORT}`);
 
     startBallSimulator();

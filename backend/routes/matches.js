@@ -3,39 +3,38 @@ const router = express.Router();
 
 const Match = require("../models/match");
 const Ball = require("../models/ball");
+const { ensureDemoMatch } = require("../services/demoMatch");
+const { formatOvers } = require("../services/scoring");
+
+// Overs are derived from legal balls for the response; they are not stored.
+const withOvers = (score) =>
+  score && { ...score, overs: formatOvers(score.legalBalls) };
+
+const toScoreboard = (document) => {
+  const match = document.toObject();
+  return {
+    ...match,
+    score: withOvers(match.score),
+    innings: {
+      first: withOvers(match.innings?.first),
+      second: withOvers(match.innings?.second),
+    },
+  };
+};
 
 // GET /api/matches
 // Return all available matches.
 router.get("/", async (req, res, next) => {
   try {
-    let demoMatch = await Match.findOne({ matchId: "demo" });
-
     // Create the default CSK vs MI demo match if it doesn't exist.
-    if (!demoMatch) {
-      demoMatch = await Match.create({
-        matchId: "demo",
-        teams: {
-          home: {
-            name: "Chennai Super Kings",
-            shortName: "CSK",
-          },
-          away: {
-            name: "Mumbai Indians",
-            shortName: "MI",
-          },
-        },
-        format: "T20",
-        totalOvers: 20,
-        status: "live",
-      });
-    }
+    await ensureDemoMatch();
 
     const matches = await Match.find().sort({ createdAt: -1 });
 
     return res.status(200).json({
       success: true,
       count: matches.length,
-      matches,
+      matches: matches.map(toScoreboard),
     });
   } catch (error) {
     next(error);

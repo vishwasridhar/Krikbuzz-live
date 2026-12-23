@@ -1,5 +1,11 @@
 const mongoose = require("mongoose");
 
+const inningsScore = {
+  runs: { type: Number, default: 0, min: 0 },
+  wickets: { type: Number, default: 0, min: 0, max: 10 },
+  legalBalls: { type: Number, default: 0, min: 0 },
+};
+
 const matchSchema = new mongoose.Schema(
   {
     matchId: {
@@ -82,6 +88,54 @@ const matchSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+
+    // Demo cycle number; a new CSK vs MI match starts each cycle.
+    cycle: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+
+    phase: {
+      type: String,
+      enum: ["first_innings", "innings_break", "second_innings", "match_break"],
+      default: "first_innings",
+    },
+
+    // Earliest time the simulator may take its next step.
+    nextActionAt: {
+      type: Date,
+      default: null,
+    },
+
+    innings: {
+      first: inningsScore,
+      second: inningsScore,
+    },
+
+    target: { type: Number, default: null },
+    winner: { type: String, default: null },
+    resultType: {
+      type: String,
+      enum: ["wickets", "runs", "tie", null],
+      default: null,
+    },
+    result: { type: String, default: null },
+
+    // The last 20 finished cycles.
+    recentResults: [
+      {
+        _id: false,
+        cycle: Number,
+        first: inningsScore,
+        second: inningsScore,
+        target: Number,
+        winner: String,
+        resultType: String,
+        result: String,
+        completedAt: Date,
+      },
+    ],
   },
   {
     timestamps: true,

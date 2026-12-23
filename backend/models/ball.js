@@ -8,6 +8,12 @@ const ballSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Demo cycle. Not required: balls stored before cycles existed lack it.
+    cycle: {
+      type: Number,
+      min: 1,
+    },
+
     innings: {
       type: Number,
       required: true,
@@ -99,5 +105,17 @@ ballSchema.index({ matchId: 1, seq: 1 }, { unique: true });
 
 // Retrieve deliveries in sequence order.
 ballSchema.index({ matchId: 1, innings: 1, seq: 1 });
+
+// The same legal delivery cannot be stored twice.
+ballSchema.index(
+  { matchId: 1, cycle: 1, innings: 1, over: 1, ball: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      isLegalDelivery: true,
+      cycle: { $exists: true },
+    },
+  },
+);
 
 module.exports = mongoose.model("Ball", ballSchema);
