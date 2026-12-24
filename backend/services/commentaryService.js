@@ -1,6 +1,7 @@
 const Commentary = require("../models/commentary");
 const ai = require("./aiClient");
 const rooms = require("./matchRooms");
+const bus = require("./bus");
 
 // Beyond this, the provider is falling behind the game: use templates.
 const MAX_AI_IN_FLIGHT = 3;
@@ -45,7 +46,7 @@ const shouldUseAi = (event) => {
     ai.isAiEnabled() &&
     mode !== "off" &&
     (mode !== "highlights" || highlight) &&
-    rooms.size(event.matchId) > 0 &&
+    (bus.isClustered() || rooms.size(event.matchId) > 0) &&
     aiInFlight < MAX_AI_IN_FLIGHT
   );
 };

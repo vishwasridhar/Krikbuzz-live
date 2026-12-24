@@ -16,12 +16,12 @@ Requires Node.js 20 or newer and a MongoDB **replica set** (MongoDB Atlas qualif
    PORT=5000
    MONGO_URI=your_mongodb_connection_string
    JWT_SECRET=use_a_long_random_secret_here
-   SIMULATOR_INTERVAL_MS=3000
-   INNINGS_BREAK_MS=300000
-   MATCH_RESET_DELAY_MS=10000
+   SIMULATOR_INTERVAL_MS=1400
+   INNINGS_BREAK_MS=0
+   MATCH_RESET_DELAY_MS=0
    ```
 
-   The last three are optional; the values shown are the defaults. `INNINGS_BREAK_MS=300000` is a five-minute innings break. A value in your `.env` overrides the default.
+   The last three are optional; the values shown are the defaults. A value in your `.env` overrides the default, but is capped (interval 1400 ms, breaks 500 ms) so the demo stays live.
 4. Start the development server:
 
    ```bash
@@ -41,6 +41,9 @@ Requires Node.js 20 or newer and a MongoDB **replica set** (MongoDB Atlas qualif
 - `GET /api/leaderboard?limit=50` — public ranking by prediction points (correct winner = 10; ties in points sort by username)
 - `POST /api/chat/:matchId` — send a message (1–500 characters); token required; at most 5 per 10 s, no identical message within 30 s
 - `POST /api/ask` — question about a match (`matchId`, `question`); token required; 10 per minute
+- `GET /api/summaries/:matchId` — the two newest AI innings summaries, each with 3 highlights (also sent on the WebSocket as `summary`)
+- `GET /api/push/key` — public VAPID key (503 when push is not configured)
+- `POST /api/push/subscribe` and `/unsubscribe` — wicket notifications; token required. Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (create keys with `npx web-push generate-vapid-keys`)
 - `GET /api/chat/:matchId?limit=30&before=<nextCursor>` — chat history, oldest to newest within a page (max 50); token required
 
 ### Signup request
@@ -111,7 +114,7 @@ Base URL: `http://localhost:5000`
 6. `GET /api/matches` → check `score`, `phase`, `target`; send again after a few seconds.
 7. `GET /api/matches/demo/balls?since=<lastSeq>` → only newer balls.
 
-To see whole matches quickly, set `SIMULATOR_INTERVAL_MS=100`, `INNINGS_BREAK_MS=2000` and `MATCH_RESET_DELAY_MS=2000`, then restart. Restore the defaults afterwards.
+To see whole matches quickly, set `SIMULATOR_INTERVAL_MS=100`, then restart. Restore the defaults afterwards.
 
 ## Automated tests
 
@@ -133,7 +136,7 @@ $env:MONGO_TEST_URI="mongodb+srv://user:pass@cluster/krk_test"; npm test
 
 ## Storage growth
 
-The demo never stops and ball history is never deleted: roughly 20,000 balls and about 13 MB (data plus indexes) per day of continuous running with the default delays. A 512 MB Atlas free cluster would fill in about five to six weeks. Stop the server when not demonstrating, or decide on an archiving policy. `balls?since=0` returns the whole history, so clients should pass their latest `seq`.
+The demo never stops and ball history is never deleted: up to about 60,000 balls and about 40 MB (data plus indexes) per day of continuous running with the default delays. A 512 MB Atlas free cluster would fill in about two weeks. Stop the server when not demonstrating, or decide on an archiving policy. `balls?since=0` returns the whole history, so clients should pass their latest `seq`.
 
 ## Environment files
 
@@ -158,3 +161,20 @@ After a reconnect the newest 30 messages arrive again; merge them by `id`. Messa
 Optional: set `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL` (see `.env.example`). Without them, moderation uses local rules, commentary uses templates and `/api/ask` answers common questions from match data. With them, chat messages and match data are sent to that provider.
 
 Commentary is saved for every ball. AI writes it only while someone is connected to that match; `AI_COMMENTARY=highlights` or `off` reduces provider use.
+
+## Admin match control
+
+A finished match restarts by itself after `MATCH_RESET_DELAY_MS` (default: at once, at most 500 ms), or at once when an admin presses Start. Set `SIMULATOR_AUTO_RESTART=false` to leave only the admin. To make an account an admin: `npm run make-admin -- you@example.com`.
+
+- `POST /api/admin/match/start` resumes a stopped match, or starts the next one after a result.
+- `POST /api/admin/match/stop` pauses the current match and keeps the score. The innings break clock keeps running while stopped.
+
+Both need an admin token. To make an admin, set that user's `role` to `admin` in the `users` collection, then log in again.
+
+## Running two instances (G1)
+
+Set the same `MONGO_URI`, `JWT_SECRET` and `REDIS_URL` for both, then start them on different ports (`PORT=5000 npm start` and `PORT=5001 npm start`). `GET /api/health` shows `"redis": true`. Balls, commentary, summaries and chat are fanned out through Redis pub/sub. Rate limits are still counted per instance.
+
+## Checking the AI
+
+`npm run check:ai` sends one test question with your `.env` settings.

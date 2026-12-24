@@ -1,29 +1,44 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { useLiveMatch } from "./useLiveMatch.js";
+import Login from "./Login.jsx";
+import Ask from "./Ask.jsx";
+import { readStore, writeStore } from "./store.js";
+import { alertsSupported, currentSubscription, enableAlerts, disableAlerts } from "./alerts.js";
 
-const readSession = () => {
-  try {
-    return JSON.parse(localStorage.getItem("krikbuzz-session"));
-  } catch {
-    return null;
-  }
-};
+const readSession = () => readStore("krikbuzz-session");
+
+// Hash routing: #/login is its own page and needs no server rewrite rules.
+function useRoute() {
+  const [route, setRoute] = useState(window.location.hash);
+  useEffect(() => {
+    const update = () => setRoute(window.location.hash);
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  return route;
+}
 
 export default function App() {
+  const route = useRoute();
   const [session, setSession] = useState(readSession);
   const token = session?.token;
   const live = useLiveMatch(token);
+  const [showAdmin, setShowAdmin] = useState(false);
+  const isAdmin = session?.user.role === "admin";
 
   const saveSession = (value) => {
-    try {
-      if (value) localStorage.setItem("krikbuzz-session", JSON.stringify(value));
-      else localStorage.removeItem("krikbuzz-session");
-    } catch {
-      /* private window: stay signed in until reload */
-    }
+    writeStore("krikbuzz-session", value);
     setSession(value);
   };
+  const [tab, setTab] = useState("live");
+  const logOut = () => {
+    disableAlerts(token).catch(() => {});
+    saveSession(null);
+  };
+  useEffect(() => {
+    document.title = route === "#/login" && !session ? "Log in · Krikbuzz Live" : "Krikbuzz Live";
+  }, [route, session]);
   // An expired token signs the user out instead of failing forever.
   const call = async (path, body) => {
     try {
@@ -34,37 +49,150 @@ export default function App() {
     }
   };
 
+  if (route === "#/login" && !session) {
+    return (
+      <Login onDone={(value) => {
+        saveSession(value);
+        window.location.hash = "#/";
+      }} />
+    );
+  }
+
+  const { match, fetched, online, wicket } = live;
+  const loading = !match && !fetched && !live.error;
+
   return (
     <>
+      {/* A button, not a link: the hash is used for routing. */}
+      <button className="skip" onClick={() => document.getElementById("content").focus()}>
+        Skip to content
+      </button>
       <header>
         <h1>Krikbuzz <span>Live</span></h1>
         <div>
-          <i className={live.online ? "dot on" : "dot"} /> {live.online ? "Live" : "Connecting"}
+          <span className="status" role="status">
+            <i className={online ? "dot on" : "dot"} aria-hidden="true" />
+            {online ? "Live" : live.error ? "Offline" : "Connecting"}
+          </span>
+          {!session && <a className="button" href="#/login">Log in</a>}
           {session && (
             <>
-              <b>{session.user.name}</b>
-              <button className="ghost" onClick={() => saveSession(null)}>Log out</button>
+              <b className="who">{session.user.name}</b>
+              {isAdmin && (
+                <button className="ghost" aria-expanded={showAdmin}
+                  onClick={() => setShowAdmin(!showAdmin)}>Admin</button>
+              )}
+              <button className="ghost" onClick={logOut}>Log out</button>
             </>
           )}
         </div>
       </header>
-      <main>
-        {live.error && <p className="banner">{live.error} Retrying…</p>}
-        <Scoreboard match={live.match} balls={live.balls} />
+      <main id="content" tabIndex={-1} data-tab={tab}>
+        {live.error && (
+          <p className="banner" role="alert">
+            {live.error} {match && live.savedAt
+              ? `Showing the scorecard saved at ${new Date(live.savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. `
+              : ""}Retrying…
+          </p>
+        )}
+        {isAdmin && showAdmin && <Admin match={match} call={call} />}
+        <Scoreboard match={match} balls={live.balls} loading={loading} autoRestart={live.autoRestart} />
+        {session && match && <Alerts token={token} />}
+        <Summaries list={live.summaries} />
         <div className="grid">
-          <div>
-            {!session && <Auth onDone={saveSession} />}
-            {session && <Predict match={live.match} call={call} />}
+          <div className="col play">
+            {!session && (
+              <section className="card join">
+                <h2>Join the match</h2>
+                <p className="muted">Log in to predict the winner and chat.</p>
+                <a className="button" href="#/login">Log in or sign up</a>
+              </section>
+            )}
+            {session && <Predict match={match} call={call} />}
             {session && <Ask call={call} />}
-            <Leaderboard cycle={live.match?.cycle} phase={live.match?.phase} />
+            <Leaderboard cycle={match?.cycle} phase={match?.phase} />
           </div>
-          <Commentary lines={live.commentary} balls={live.balls} />
-          <Chat live={live} signedIn={Boolean(session)} me={session?.user.id} />
+          <div className="col live">
+            <Commentary lines={live.commentary} balls={live.balls} loading={loading} />
+          </div>
+          <div className="col chatcol">
+            <Chat live={live} signedIn={Boolean(session)} me={session?.user.id} />
+          </div>
         </div>
       </main>
+      <nav className="tabs" aria-label="Sections">
+        {[["live", "Commentary"], ["play", "Predict"], ["chatcol", "Fan chat"]].map(([id, label]) => (
+          <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </nav>
+      {wicket && (
+        <div className="wicket-flash" key={wicket.seq} role="alert">
+          <strong>WICKET!</strong>
+          <span>{wicket.wicket.playerOut || wicket.batsman} is out</span>
+        </div>
+      )}
     </>
   );
 }
+
+function Summaries({ list }) {
+  if (!list.length) return null;
+  return (
+    <section className="card summaries" aria-label="Innings summaries" aria-live="polite">
+      {list.map((s) => (
+        <article key={`${s.cycle}-${s.innings}`}>
+          <h2>Match {s.cycle}, {s.innings === 1 ? "1st" : "2nd"} innings: {s.team} {s.score}</h2>
+          <p>{s.summary}</p>
+          <ol>
+            {s.highlights.map((h, i) => <li key={i}>{h}</li>)}
+          </ol>
+          <p className="muted small">{s.source === "ai" ? "Written by AI" : "Automatic summary"}</p>
+        </article>
+      ))}
+    </section>
+  );
+}
+
+function Alerts({ token }) {
+  const [on, setOn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    currentSubscription().then((s) => setOn(Boolean(s))).catch(() => {});
+  }, []);
+
+  const toggle = async () => {
+    setBusy(true);
+    setNote("");
+    try {
+      await (on ? disableAlerts(token) : enableAlerts(token));
+      setOn(!on);
+    } catch (e) {
+      setNote(e.message);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="alerts">
+      {alertsSupported ? (
+        <button className="ghost" aria-pressed={on} disabled={busy} onClick={toggle}>
+          {on ? "🔔 Wicket alerts on" : "🔕 Turn on wicket alerts"}
+        </button>
+      ) : (
+        <p className="muted small">Wicket alerts aren't supported here. On iPhone, add the app to your home screen first.</p>
+      )}
+      <p className="error" role="status">{note}</p>
+    </div>
+  );
+}
+
+const Skeleton = ({ rows = 3 }) => (
+  <div className="skeleton" role="status">
+    <span className="sr-only">Loading</span>
+    {Array.from({ length: rows }, (_, i) => <i key={i} />)}
+  </div>
+);
 
 const PHASES = {
   first_innings: "1st innings",
@@ -74,8 +202,30 @@ const PHASES = {
 };
 const ballLabel = (b) => (b.wicket?.isWicket ? "W" : b.runs.total);
 
-function Scoreboard({ match, balls }) {
-  if (!match) return <section className="score">Loading match…</section>;
+function NextMatch({ at }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const left = Math.max(Math.ceil((new Date(at).getTime() - now) / 1000), 0) || 0;
+  return (
+    <p className="muted">
+      {left > 0
+        ? `Next match starts automatically in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
+        : "Next match is starting…"}
+    </p>
+  );
+}
+
+function Scoreboard({ match, balls, loading, autoRestart }) {
+  if (!match) {
+    return (
+      <section className="score" aria-label="Scoreboard">
+        {loading ? <Skeleton /> : <p className="muted">No match to show yet. The scorecard appears here when one starts.</p>}
+      </section>
+    );
+  }
   const { home, away } = match.teams;
   const batting = match.currentInnings === 1 ? home : away;
   const need = match.phase === "second_innings" ? match.target - match.score.runs : null;
@@ -86,15 +236,21 @@ function Scoreboard({ match, balls }) {
     .reverse();
 
   return (
-    <section className="score">
+    <section className="score" aria-label="Scoreboard">
       <div className="teams">
         <span className="team csk">{home.shortName}</span> vs{" "}
         <span className="team mi">{away.shortName}</span>
-        <em>{PHASES[match.phase]} · Match {match.cycle}</em>
+        <em>{match.stopped ? "Stopped" : PHASES[match.phase]} · Match {match.cycle}</em>
       </div>
       <div className="runs">
-        {batting.shortName} {match.score.runs}/{match.score.wickets}
-        <small>({match.score.overs} ov)</small>
+        {/* The key restarts the animation whenever the score changes. */}
+        <span className="pop" key={`${match.score.runs}-${match.score.wickets}`}>
+          {batting.shortName} {match.score.runs}/{match.score.wickets}
+        </span>
+        <small>
+          ({match.score.overs} ov) · RR{" "}
+          {(match.score.legalBalls ? (match.score.runs * 6) / match.score.legalBalls : 0).toFixed(2)}
+        </small>
       </div>
       <p>
         {match.result ||
@@ -104,9 +260,15 @@ function Scoreboard({ match, balls }) {
               ? `Target ${match.target}`
               : `${home.shortName} batting first`)}
       </p>
-      <div className="balls">
+      {match.phase === "match_break" && !match.stopped && (
+        match.startRequested ? <p className="muted">Next match is starting…</p>
+          : autoRestart ? <NextMatch at={match.nextActionAt} />
+          : <p className="muted">Waiting for the admin to start the next match.</p>
+      )}
+      <div className="balls" role="group" aria-label="Recent balls">
         {recent.map((b) => (
-          <span key={b.seq} className={b.wicket?.isWicket ? "w" : b.runs.total >= 4 ? "big" : ""}>
+          <span key={b.seq} role="img" aria-label={b.wicket?.isWicket ? "wicket" : `${b.runs.total} runs`}
+            className={b.wicket?.isWicket ? "w" : b.runs.total >= 4 ? "big" : ""}>
             {ballLabel(b)}
           </span>
         ))}
@@ -115,64 +277,77 @@ function Scoreboard({ match, balls }) {
   );
 }
 
-function Auth({ onDone }) {
-  const [signup, setSignup] = useState(false);
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
-  const [error, setError] = useState("");
+function Admin({ match, call }) {
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  if (!match) return null;
+  const finished = match.phase === "match_break" || match.status !== "live";
+  const canStart = match.stopped || (finished && !match.startRequested);
+  const canStop = !match.stopped && !finished;
 
-  const submit = async (e) => {
-    e.preventDefault();
+  const control = async (action) => {
     setBusy(true);
-    setError("");
     try {
-      const data = await api(`/api/auth/${signup ? "signup" : "login"}`, { body: form });
-      onDone({ token: data.token, user: data.user });
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
+      setNote((await call(`/api/admin/match/${action}`, {})).message);
+    } catch (e) {
+      setNote(e.message);
     }
+    setBusy(false);
   };
 
   return (
-    <form className="card" onSubmit={submit}>
-      <h2>{signup ? "Create account" : "Log in to predict and chat"}</h2>
-      {signup && <input placeholder="Name" value={form.name} onChange={set("name")} required />}
-      <input type="email" placeholder="Email" value={form.email} onChange={set("email")} required />
-      <input type="password" placeholder="Password (8+ characters)" minLength={signup ? 8 : undefined}
-        value={form.password} onChange={set("password")} required />
-      {error && <p className="error">{error}</p>}
-      <button disabled={busy}>{signup ? "Sign up" : "Log in"}</button>
-      <button type="button" className="link" onClick={() => setSignup(!signup)}>
-        {signup ? "I already have an account" : "New here? Sign up"}
-      </button>
-    </form>
+    <section className="card admin">
+      <h2>Admin match control</h2>
+      <div className="row">
+        <button disabled={busy || !canStart} onClick={() => control("start")}>Start match</button>
+        <button className="stop" disabled={busy || !canStop} onClick={() => control("stop")}>Stop match</button>
+      </div>
+      {note && <p className="muted">{note}</p>}
+    </section>
   );
 }
 
 function Predict({ match, call }) {
-  const [mine, setMine] = useState([]);
+  const [mine, setMine] = useState(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!match) return;
-    call("/api/predictions/demo").then((d) => setMine(d.predictions)).catch((e) => setError(e.message));
-  }, [match?.cycle, match?.phase]);
+    call("/api/predictions/demo")
+      .then((d) => { setMine(d.predictions); setError(""); })
+      .catch((e) => setError(e.message));
+  }, [match?.cycle, match?.phase, attempt]);
 
   if (!match) return null;
+  if (!mine) {
+    return (
+      <section className="card">
+        <h2>Who will win?</h2>
+        {error ? (
+          <>
+            <p className="error" role="alert">{error}</p>
+            <button onClick={() => { setError(""); setAttempt(attempt + 1); }}>Try again</button>
+          </>
+        ) : <Skeleton rows={1} />}
+      </section>
+    );
+  }
   const current = mine.find((p) => p.cycle === match.cycle);
   const open = match.phase === "first_innings" || match.phase === "innings_break";
   const last = mine.find((p) => p.status === "settled");
 
   const predict = async (predictedWinner) => {
     setError("");
+    setBusy(true);
     try {
       const data = await call("/api/predictions", { matchId: "demo", predictedWinner });
       setMine((old) => [data.prediction, ...old]);
     } catch (e) {
       setError(e.message);
     }
+    setBusy(false);
   };
 
   return (
@@ -184,7 +359,8 @@ function Predict({ match, call }) {
       ) : open ? (
         <div className="row">
           {[match.teams.home.shortName, match.teams.away.shortName].map((team) => (
-            <button key={team} className={team.toLowerCase()} onClick={() => predict(team)}>{team}</button>
+            <button key={team} className={team.toLowerCase()} disabled={busy} aria-label={`Predict ${team} wins`}
+              onClick={() => predict(team)}>{team}</button>
           ))}
         </div>
       ) : (
@@ -193,62 +369,43 @@ function Predict({ match, call }) {
       {last && last !== current && (
         <p className="muted">Last result: {last.predictedWinner} · {last.points} points</p>
       )}
-      {error && <p className="error">{error}</p>}
-    </section>
-  );
-}
-
-function Ask({ call }) {
-  const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const ask = async (text) => {
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try {
-      const data = await call("/api/ask", { matchId: "demo", question: text });
-      setAnswer(data.answer);
-    } catch (e) {
-      setAnswer(e.message);
-    }
-    setBusy(false);
-  };
-
-  return (
-    <section className="card">
-      <h2>Ask the Match</h2>
-      <form className="row" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
-        <input value={question} maxLength={300} placeholder="Ask about this match"
-          onChange={(e) => setQuestion(e.target.value)} />
-        <button disabled={busy}>Ask</button>
-      </form>
-      <div className="chips">
-        {["Who is winning?", "Current run rate?", "What happened in the last over?"].map((q) => (
-          <button key={q} className="ghost" onClick={() => { setQuestion(q); ask(q); }}>{q}</button>
-        ))}
-      </div>
-      {answer && <p className="answer">{answer}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
 }
 
 function Leaderboard({ cycle, phase }) {
-  const [rows, setRows] = useState([]);
+  const [rows, setRows] = useState(() => readStore("krikbuzz-board"));
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     // Settlement runs just after the match ends, so look again shortly.
-    const load = () => api("/api/leaderboard?limit=10").then((d) => setRows(d.leaderboard)).catch(() => {});
+    const load = () =>
+      api("/api/leaderboard?limit=10")
+        .then((d) => {
+          setRows(d.leaderboard);
+          writeStore("krikbuzz-board", d.leaderboard);
+          setError("");
+        })
+        .catch((e) => setError(e.message));
     load();
     const timer = setTimeout(load, 3000);
     return () => clearTimeout(timer);
-  }, [cycle, phase]);
+  }, [cycle, phase, attempt]);
 
   return (
     <section className="card">
       <h2>Leaderboard</h2>
-      {rows.length === 0 && <p className="muted">No points yet. Make a prediction.</p>}
+      {!rows && !error && <Skeleton />}
+      {error && (
+        <>
+          <p className="error">Couldn't refresh the leaderboard. {error}</p>
+          <button className="ghost" onClick={() => setAttempt(attempt + 1)}>Try again</button>
+        </>
+      )}
+      {rows?.length === 0 && <p className="muted">No points yet. Make a prediction.</p>}
       <ol className="board">
-        {rows.map((r) => (
+        {rows?.map((r) => (
           <li key={r.rank}><span>{r.rank}. {r.username}</span><b>{r.totalPoints}</b></li>
         ))}
       </ol>
@@ -256,12 +413,13 @@ function Leaderboard({ cycle, phase }) {
   );
 }
 
-function Commentary({ lines, balls }) {
+function Commentary({ lines, balls, loading }) {
   const text = new Map(lines.map((l) => [l.seq, l.text]));
   return (
     <section className="card feed">
       <h2>Commentary</h2>
-      <ul>
+      {loading && <Skeleton rows={5} />}
+      <ul tabIndex={0} aria-label="Ball by ball commentary">
         {balls.map((b) => (
           <li key={b.seq}>
             <span className={b.wicket?.isWicket ? "tag w" : "tag"}>{ballLabel(b)}</span>
@@ -269,7 +427,7 @@ function Commentary({ lines, balls }) {
           </li>
         ))}
       </ul>
-      {balls.length === 0 && <p className="muted">Waiting for the next ball…</p>}
+      {!loading && balls.length === 0 && <p className="muted">Waiting for the next ball…</p>}
     </section>
   );
 }
@@ -293,18 +451,23 @@ function Chat({ live, signedIn, me }) {
         <p className="muted">Log in to read and send messages.</p>
       ) : (
         <>
-          <ul ref={list}>
+          {!live.historyLoaded && live.online && <Skeleton />}
+          {!live.online && <p className="muted">Chat is offline. Reconnecting…</p>}
+          {live.online && live.historyLoaded && live.messages.length === 0 && <p className="muted">No messages yet. Start the cheering.</p>}
+          <div role="log" aria-label="Chat messages">
+          <ul ref={list} tabIndex={0}>
             {live.messages.map((m) => (
               <li key={m.id} className={m.senderId === me ? "mine" : ""}>
                 <b>{m.username}</b> {m.message}
               </li>
             ))}
           </ul>
-          {live.chatError && <p className="error">{live.chatError}</p>}
+          </div>
+          {live.chatError && <p className="error" role="alert">{live.chatError}</p>}
           <form className="row" onSubmit={send}>
-            <input value={text} maxLength={500} placeholder="Cheer for your team"
+            <input value={text} maxLength={500} placeholder="Cheer for your team" aria-label="Chat message"
               onChange={(e) => setText(e.target.value)} />
-            <button>Send</button>
+            <button disabled={!live.online || !text.trim()}>Send</button>
           </form>
         </>
       )}

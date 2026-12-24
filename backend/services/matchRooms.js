@@ -1,4 +1,5 @@
 const { WebSocket } = require("ws");
+const bus = require("./bus");
 
 // Who is watching which match, on the existing WebSocket server.
 const rooms = new Map(); // matchId -> Set<client>
@@ -21,12 +22,12 @@ const leave = (client) => {
 const size = (matchId) => rooms.get(matchId)?.size ?? 0;
 
 // Commentary is public, like the ball feed.
-const broadcast = (matchId, type, data) => {
+const deliver = ({ matchId, type, data }) => {
   for (const client of rooms.get(matchId) ?? []) send(client.ws, type, data);
 };
 
 // Chat reaches only signed-in members, the same rule as the REST history.
-const broadcastChat = (matchId, message) => {
+const deliverChat = ({ matchId, message }) => {
   for (const client of rooms.get(matchId) ?? []) {
     if (!client.user || client.expiresAt <= Date.now()) continue;
     // Held back while this client's history is still loading.
@@ -34,5 +35,11 @@ const broadcastChat = (matchId, message) => {
     else send(client.ws, "chat_message", message);
   }
 };
+
+// Through the bus, so viewers on other instances get it too.
+bus.on("room", deliver);
+bus.on("chat", deliverChat);
+const broadcast = (matchId, type, data) => bus.publish("room", { matchId, type, data });
+const broadcastChat = (matchId, message) => bus.publish("chat", { matchId, message });
 
 module.exports = { send, join, leave, size, broadcast, broadcastChat };

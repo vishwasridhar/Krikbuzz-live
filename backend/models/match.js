@@ -102,6 +102,10 @@ const matchSchema = new mongoose.Schema(
       default: "first_innings",
     },
 
+    // Admin controls: pause the match, or start the next one.
+    stopped: { type: Boolean, default: false },
+    startRequested: { type: Boolean, default: false },
+
     // Earliest time the simulator may take its next step.
     nextActionAt: {
       type: Date,

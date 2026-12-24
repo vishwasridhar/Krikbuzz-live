@@ -19,6 +19,7 @@ const Prediction = require("./models/prediction");
 const ChatMessage = require("./models/chatMessage");
 const ChatCounter = require("./models/chatCounter");
 const Commentary = require("./models/commentary");
+const PushSubscription = require("./models/pushSubscription");
 
 const app = express();
 const server = http.createServer(app);
@@ -28,7 +29,14 @@ const matchRoutes = require("./routes/matches");
 const predictionRoutes = require("./routes/predictions");
 const leaderboardRoutes = require("./routes/leaderboard");
 const chatRoutes = require("./routes/chat");
+const adminRoutes = require("./routes/admin");
 const askRoutes = require("./routes/ask");
+const pushRoutes = require("./routes/push");
+const summaryRoutes = require("./routes/summaries");
+const bus = require("./services/bus");
+const InningsSummary = require("./models/inningsSummary");
+const { handleInningsSummary } = require("./services/summaryService");
+const { handleWicketPush } = require("./services/pushService");
 const { attachLiveChat } = require("./services/liveChat");
 const { handleCommentary } = require("./services/commentaryService");
 
@@ -65,6 +73,8 @@ app.use(morgan("dev"));
 app.get("/api/health", (req, res) => {
   res.status(200).json({
     status: "ok",
+    instance: process.env.PORT || "5000",
+    redis: bus.isClustered(),
   });
 });
 
@@ -74,7 +84,10 @@ app.use("/api/matches", matchRoutes);
 app.use("/api/predictions", predictionRoutes);
 app.use("/api/leaderboard", leaderboardRoutes);
 app.use("/api/chat", chatRoutes);
+app.use("/api/admin", adminRoutes);
 app.use("/api/ask", askRoutes);
+app.use("/api/push", pushRoutes);
+app.use("/api/summaries", summaryRoutes);
 
 // Admin test route
 app.get("/api/admin/test", authenticateToken, requireAdmin, (req, res) => {
@@ -132,10 +145,15 @@ function handleBallCommitted(event) {
   }
 }
 
-simulatorEvents.on(BALL_COMMITTED, handleBallCommitted);
+// Balls go to every instance; the listeners below run only where bowled.
+bus.on("ball", handleBallCommitted);
+const publishBall = (event) => bus.publish("ball", event);
+simulatorEvents.on(BALL_COMMITTED, publishBall);
 // Registered after the WebSocket listener; runs asynchronously.
 simulatorEvents.on(BALL_COMMITTED, handlePredictionSettlement);
 simulatorEvents.on(BALL_COMMITTED, handleCommentary);
+simulatorEvents.on(BALL_COMMITTED, handleWicketPush);
+simulatorEvents.on(BALL_COMMITTED, handleInningsSummary);
 
 // WebSocket connection
 wss.on("connection", async (ws, request) => {
@@ -349,7 +367,7 @@ async function startServer() {
   // The unique index must exist before the first prediction is accepted.
   await Prediction.init();
   // Unique indexes for chat numbering and one commentary per ball.
-  await Promise.all([ChatMessage.init(), ChatCounter.init(), Commentary.init()]);
+  await Promise.all([ChatMessage.init(), ChatCounter.init(), Commentary.init(), PushSubscription.init(), InningsSummary.init()]);
 
   // Settle cycles that finished while settlement was missed.
   try {
@@ -357,6 +375,11 @@ async function startServer() {
   } catch (error) {
     console.error("Prediction reconciliation error:", error.message);
   }
+
+  // After a Redis outage, clients reconnect and replay the balls they missed.
+  await bus.connect({
+    onResync: () => wss.clients.forEach((ws) => ws.close(1012, "Resync")),
+  });
 
   server.on("error", (error) => {
     console.error("Server error:", error.message);
@@ -376,9 +399,11 @@ async function shutdown() {
 
   clearInterval(heartbeatInterval);
 
-  simulatorEvents.off(BALL_COMMITTED, handleBallCommitted);
+  simulatorEvents.off(BALL_COMMITTED, publishBall);
   simulatorEvents.off(BALL_COMMITTED, handlePredictionSettlement);
   simulatorEvents.off(BALL_COMMITTED, handleCommentary);
+  simulatorEvents.off(BALL_COMMITTED, handleWicketPush);
+  simulatorEvents.off(BALL_COMMITTED, handleInningsSummary);
 
   for (const ws of wss.clients) {
     ws.close(1001, "Server shutting down");
@@ -387,6 +412,7 @@ async function shutdown() {
   wss.close();
 
   server.close(async () => {
+    await bus.close();
     await mongoose.disconnect();
     console.log("Server stopped");
     process.exit(0);

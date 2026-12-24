@@ -5,10 +5,17 @@ const Match = require("../models/match");
 const Ball = require("../models/ball");
 const { ensureDemoMatch } = require("../services/demoMatch");
 const { formatOvers } = require("../services/scoring");
+const { getSimulatorConfig } = require("../config/simulatorConfig");
 
 // Overs are derived from legal balls for the response; they are not stored.
 const withOvers = (score) =>
-  score && { ...score, overs: formatOvers(score.legalBalls) };
+  score && {
+    ...score,
+    overs: formatOvers(score.legalBalls),
+    runRate: score.legalBalls
+      ? Number(((score.runs * 6) / score.legalBalls).toFixed(2))
+      : 0,
+  };
 
 const toScoreboard = (document) => {
   const match = document.toObject();
@@ -34,6 +41,7 @@ router.get("/", async (req, res, next) => {
     return res.status(200).json({
       success: true,
       count: matches.length,
+      autoRestart: getSimulatorConfig().autoRestart,
       matches: matches.map(toScoreboard),
     });
   } catch (error) {

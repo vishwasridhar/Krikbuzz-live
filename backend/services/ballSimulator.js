@@ -58,6 +58,8 @@ const startNewCycle = async (match, session, now, config) => {
       $set: {
         status: "live",
         phase: "first_innings",
+        stopped: false,
+        startRequested: false,
         cycle: match.cycle + 1,
         currentInnings: 1,
         score: EMPTY_SCORE,
@@ -156,7 +158,9 @@ const closeInnings = (match, now, config) => {
     logs: [
       `SECOND INNINGS COMPLETED: ${away.shortName} ${score.runs}/${score.wickets}`,
       `MATCH RESULT: ${outcome.result}`,
-      `NEXT MATCH IN ${formatDuration(config.matchResetDelayMs)}`,
+      config.autoRestart === false
+        ? "WAITING FOR ADMIN TO START THE NEXT MATCH"
+        : `NEXT MATCH IN ${formatDuration(config.matchResetDelayMs)}`,
     ],
   };
 };
@@ -288,6 +292,8 @@ const advanceMatch = async (session, config, generate) => {
   const match = await Match.findOne({ matchId: "demo" }).session(session);
   if (!match) return { missing: true, logs: [] };
 
+  if (match.stopped) return { logs: [] };
+
   const now = new Date();
   // Also protects against a second server process bowling too early.
   if (match.nextActionAt && match.nextActionAt > now) {
@@ -296,6 +302,8 @@ const advanceMatch = async (session, config, generate) => {
 
   // match_break, or a match left "completed" by the previous simulator.
   if (match.phase === "match_break" || match.status !== "live") {
+    // A finished match stays finished until an admin starts the next one.
+    if (config.autoRestart === false && !match.startRequested) return { logs: [] };
     return startNewCycle(match, session, now, config);
   }
 
@@ -378,7 +386,7 @@ const prepareDemoMatch = async () => {
     console.log(
       `INNINGS BREAK RESUMED: TARGET ${match.target}, NEXT INNINGS IN ${formatDuration(remaining)}`,
     );
-  } else if (remaining > 0 && match.phase === "match_break") {
+  } else if (remaining > 0 && match.phase === "match_break" && getSimulatorConfig().autoRestart) {
     console.log(`MATCH BREAK RESUMED: NEXT MATCH IN ${formatDuration(remaining)}`);
   }
 };
