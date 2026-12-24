@@ -14,6 +14,8 @@ const chatMessageSchema = new mongoose.Schema(
     },
     matchId: { type: String, required: true },
     message: { type: String, required: true, trim: true, maxlength: 500 },
+    // Per-match order. Messages saved before M5 have none.
+    seq: { type: Number, default: null },
   },
   { timestamps: true },
 );

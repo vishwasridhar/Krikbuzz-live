@@ -11,6 +11,7 @@ const Match = require("../models/match");
 const User = require("../models/user");
 const Prediction = require("../models/prediction");
 const ChatMessage = require("../models/chatMessage");
+const ChatCounter = require("../models/chatCounter");
 const predictionRoutes = require("../routes/predictions");
 const { createChatRouter } = require("../routes/chat");
 const { createChatRateLimiter } = require("../services/chatRateLimiter");
@@ -210,6 +211,9 @@ test("chat: length validation, saving, sender and spam protection", async (t) =>
   signIn(t);
   t.mock.method(Match, "findOne", () => query(demoMatch()));
   const saved = [];
+  t.mock.method(ChatCounter, "findOneAndUpdate", async () => ({
+    seq: saved.length + 1,
+  }));
   t.mock.method(ChatMessage, "create", async (data) => {
     saved.push(data);
     return { _id: "c1", createdAt: new Date(), ...data };
@@ -230,7 +234,8 @@ test("chat: length validation, saving, sender and spam protection", async (t) =>
   assert.equal(saved[0].user, USER_ID);
 
   assert.equal((await send("Go CSK!")).status, 429); // duplicate
-  assert.equal((await send("x".repeat(500))).status, 201);
+  // Exactly 500 characters (one repeated letter would now count as spam).
+  assert.equal((await send(Array.from({ length: 200 }, (_, i) => i).join(" ").slice(0, 500))).status, 201);
   for (const text of ["3", "4", "5"]) {
     assert.equal((await send(text)).status, 201);
   }

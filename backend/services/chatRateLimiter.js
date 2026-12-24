@@ -20,7 +20,9 @@ const createChatRateLimiter = ({
   };
 
   return {
-    take(userId, message) {
+    take(userId, text) {
+      // Changing only case or spacing does not make a message new.
+      const message = text.toLowerCase().replace(/\s+/g, " ");
       const time = now();
       sweep(time);
 

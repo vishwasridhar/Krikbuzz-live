@@ -16,6 +16,9 @@ const {
 const Match = require("./models/match");
 const Ball = require("./models/ball");
 const Prediction = require("./models/prediction");
+const ChatMessage = require("./models/chatMessage");
+const ChatCounter = require("./models/chatCounter");
+const Commentary = require("./models/commentary");
 
 const app = express();
 const server = http.createServer(app);
@@ -25,6 +28,9 @@ const matchRoutes = require("./routes/matches");
 const predictionRoutes = require("./routes/predictions");
 const leaderboardRoutes = require("./routes/leaderboard");
 const chatRoutes = require("./routes/chat");
+const askRoutes = require("./routes/ask");
+const { attachLiveChat } = require("./services/liveChat");
+const { handleCommentary } = require("./services/commentaryService");
 
 const {
   handlePredictionSettlement,
@@ -42,6 +48,8 @@ const {
 const wss = new WebSocketServer({
   server,
   path: "/ws",
+  // Client events are tiny; the library default would accept 100 MB.
+  maxPayload: 16 * 1024,
 });
 
 // Connected WebSocket clients
@@ -66,6 +74,7 @@ app.use("/api/matches", matchRoutes);
 app.use("/api/predictions", predictionRoutes);
 app.use("/api/leaderboard", leaderboardRoutes);
 app.use("/api/chat", chatRoutes);
+app.use("/api/ask", askRoutes);
 
 // Admin test route
 app.get("/api/admin/test", authenticateToken, requireAdmin, (req, res) => {
@@ -126,6 +135,7 @@ function handleBallCommitted(event) {
 simulatorEvents.on(BALL_COMMITTED, handleBallCommitted);
 // Registered after the WebSocket listener; runs asynchronously.
 simulatorEvents.on(BALL_COMMITTED, handlePredictionSettlement);
+simulatorEvents.on(BALL_COMMITTED, handleCommentary);
 
 // WebSocket connection
 wss.on("connection", async (ws, request) => {
@@ -267,6 +277,9 @@ wss.on("connection", async (ws, request) => {
   }
 });
 
+// Live fan chat and match rooms, on the same WebSocket server.
+attachLiveChat(wss);
+
 // WebSocket heartbeat
 const heartbeatInterval = setInterval(() => {
   for (const ws of wss.clients) {
@@ -279,6 +292,8 @@ const heartbeatInterval = setInterval(() => {
     ws.ping();
   }
 }, 30000);
+// The listening server keeps the process alive; this timer alone should not.
+heartbeatInterval.unref();
 
 wss.on("connection", (ws) => {
   ws.isAlive = true;
@@ -333,6 +348,8 @@ async function startServer() {
 
   // The unique index must exist before the first prediction is accepted.
   await Prediction.init();
+  // Unique indexes for chat numbering and one commentary per ball.
+  await Promise.all([ChatMessage.init(), ChatCounter.init(), Commentary.init()]);
 
   // Settle cycles that finished while settlement was missed.
   try {
@@ -361,6 +378,7 @@ async function shutdown() {
 
   simulatorEvents.off(BALL_COMMITTED, handleBallCommitted);
   simulatorEvents.off(BALL_COMMITTED, handlePredictionSettlement);
+  simulatorEvents.off(BALL_COMMITTED, handleCommentary);
 
   for (const ws of wss.clients) {
     ws.close(1001, "Server shutting down");

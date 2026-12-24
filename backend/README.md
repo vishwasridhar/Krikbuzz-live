@@ -40,6 +40,7 @@ Requires Node.js 20 or newer and a MongoDB **replica set** (MongoDB Atlas qualif
 - `GET /api/predictions/:matchId` — your own predictions; token required
 - `GET /api/leaderboard?limit=50` — public ranking by prediction points (correct winner = 10; ties in points sort by username)
 - `POST /api/chat/:matchId` — send a message (1–500 characters); token required; at most 5 per 10 s, no identical message within 30 s
+- `POST /api/ask` — question about a match (`matchId`, `question`); token required; 10 per minute
 - `GET /api/chat/:matchId?limit=30&before=<nextCursor>` — chat history, oldest to newest within a page (max 50); token required
 
 ### Signup request
@@ -137,3 +138,23 @@ The demo never stops and ball history is never deleted: roughly 20,000 balls and
 ## Environment files
 
 The `.env` file and `node_modules` directory are excluded from version control. Never share real database credentials or JWT secrets.
+
+## Live fan chat
+
+Connect to `ws://localhost:5000/ws?matchId=demo`. The ball feed needs no token; chat does. Send an `Authorization: Bearer <token>` header when connecting, or send an `auth` event (browsers cannot set the header).
+
+| Client sends | Fields |
+| --- | --- |
+| `auth` | `token` |
+| `chat_send` | `message`, optional `requestId` |
+| `chat_history` | optional `limit` (max 50), `before` |
+
+Server replies are `{ "type": ..., "data": ... }`: `auth_ok`, `chat_history` (`messages`, `nextCursor`), `chat_message` (`id`, `matchId`, `senderId`, `username`, `message`, `createdAt`, `seq`), `chat_error` (`code`, `message`) and `commentary` (sent to every viewer of the match).
+
+After a reconnect the newest 30 messages arrive again; merge them by `id`. Messages saved before M5 have `seq: null`. Rooms and rate limits are held in memory, so run one server process.
+
+## AI features
+
+Optional: set `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL` (see `.env.example`). Without them, moderation uses local rules, commentary uses templates and `/api/ask` answers common questions from match data. With them, chat messages and match data are sent to that provider.
+
+Commentary is saved for every ball. AI writes it only while someone is connected to that match; `AI_COMMENTARY=highlights` or `off` reduces provider use.
