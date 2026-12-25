@@ -59,11 +59,11 @@ test("results: wickets, runs, tie and singular wording", () => {
   assert.equal(result({ runs: 165 }, { runs: 165, wickets: 10 }), "MATCH TIED");
 });
 
-test("innings break defaults to five minutes", () => {
+test("innings break defaults to none, so the demo stays live", () => {
   const saved = process.env.INNINGS_BREAK_MS;
   delete process.env.INNINGS_BREAK_MS;
   try {
-    assert.equal(getSimulatorConfig().inningsBreakMs, 300000);
+    assert.equal(getSimulatorConfig().inningsBreakMs, 0);
   } finally {
     if (saved !== undefined) process.env.INNINGS_BREAK_MS = saved;
   }

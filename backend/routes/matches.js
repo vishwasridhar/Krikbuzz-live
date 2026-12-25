@@ -89,4 +89,8 @@ router.get("/:id/balls", async (req, res, next) => {
   }
 });
 
+// Routes required by the problem statement: predictions, leaderboard,
+// chat, ask and simulate under /api/matches/:id.
+require("./matchActions")(router);
+
 module.exports = router;

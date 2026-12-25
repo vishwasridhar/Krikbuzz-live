@@ -165,13 +165,12 @@ test("integration", { skip: !uri && "MONGO_TEST_URI is not set" }, async (t) => 
     assert.equal((await demo()).phase, "second_innings");
   });
 
-  await t.test("default break is five minutes and a restart keeps the deadline", async () => {
+  await t.test("a long break is kept across a restart", async () => {
     await playInnings(outcome(6)); // finish the chase in progress, if any
     let match = await demo();
     if (match.phase === "match_break") match = await nextCycle();
 
-    delete process.env.INNINGS_BREAK_MS;
-    const { inningsBreakMs } = getSimulatorConfig();
+    const inningsBreakMs = 300000; // the simulator step still supports long breaks
     const started = Date.now();
     do {
       await step(outcome(0, true), { inningsBreakMs });

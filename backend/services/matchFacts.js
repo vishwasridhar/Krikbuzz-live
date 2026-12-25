@@ -28,7 +28,26 @@ const getMatchFacts = async (matchId) => {
     ? recent.filter((ball) => ball.over === latest.over).reverse()
     : [];
 
+  // Scorecard leaders for the current innings. Run outs are not a bowler's wicket.
+  const inningsBalls = await Ball.find({ matchId: match._id, cycle: match.cycle, innings }).lean();
+  const leaders = (nameOf, valueOf, key) => {
+    const totals = new Map();
+    for (const b of inningsBalls) totals.set(nameOf(b), (totals.get(nameOf(b)) ?? 0) + valueOf(b));
+    return [...totals]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([name, value]) => ({ name, [key]: value }));
+  };
+  const topBatters = leaders((b) => b.batsman, (b) => b.runs.batter, "runs");
+  const topBowlers = leaders(
+    (b) => b.bowler,
+    (b) => (b.wicket?.isWicket && !/run.?out/i.test(b.wicket.dismissalType ?? "") ? 1 : 0),
+    "wickets",
+  ).filter((bowler) => bowler.wickets > 0);
+
   return {
+    topBatters,
+    topBowlers,
     matchId,
     teams: [match.teams.home.shortName, match.teams.away.shortName],
     status: match.status,

@@ -40,18 +40,17 @@ const match = {
 };
 
 test("ask: AI answers any question, match data is the backup", async (t) => {
-  await t.test("general question", async (t2) => {
-    withAi(t2, "GENERAL: A wicket is the three stumps with 2 bails.");
-    const out = await answerQuestion("What is a wicket?", match);
-    assert.equal(out.source, "ai");
-    assert.equal(out.answer, "A wicket is the three stumps with 2 bails.");
+  await t.test("top scorer comes from the data", async () => {
+    process.env.AI_API_KEY = "";
+    const facts = { ...match, topBatters: [{ name: "Gaikwad", runs: 7 }] };
+    assert.match((await answerQuestion("Who is the top scorer?", facts)).answer, /Gaikwad.*7 runs/);
   });
   await t.test("invented match number falls back to the data", async (t2) => {
     withAi(t2, "CSK have lost 7 wickets.");
     assert.equal((await answerQuestion("How many wickets?", match)).source, "match-data");
   });
-  await t.test("AI off says so", async () => {
+  await t.test("off-topic is refused", async () => {
     process.env.AI_API_KEY = "";
-    assert.match((await answerQuestion("What is LBW?", match)).answer, /AI is not set up/);
+    assert.match((await answerQuestion("What is LBW?", match)).answer, /only answer questions about this match/);
   });
 });

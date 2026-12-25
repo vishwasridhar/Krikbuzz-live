@@ -16,6 +16,7 @@ const {
 const Match = require("./models/match");
 const Ball = require("./models/ball");
 const Prediction = require("./models/prediction");
+const OverPrediction = require("./models/overPrediction");
 const ChatMessage = require("./models/chatMessage");
 const ChatCounter = require("./models/chatCounter");
 const Commentary = require("./models/commentary");
@@ -45,6 +46,7 @@ const {
   reconcilePredictions,
 } = require("./services/predictionScoring");
 
+const { handleOverSettlement } = require("./services/overPredictions");
 const { startBallSimulator } = require("./services/ballSimulator");
 
 const {
@@ -118,6 +120,7 @@ function sendBall(client, ball) {
 
   sendMessage(client.ws, {
     type: "ball",
+    seq,
     data: ball,
   });
 
@@ -151,6 +154,7 @@ const publishBall = (event) => bus.publish("ball", event);
 simulatorEvents.on(BALL_COMMITTED, publishBall);
 // Registered after the WebSocket listener; runs asynchronously.
 simulatorEvents.on(BALL_COMMITTED, handlePredictionSettlement);
+simulatorEvents.on(BALL_COMMITTED, handleOverSettlement);
 simulatorEvents.on(BALL_COMMITTED, handleCommentary);
 simulatorEvents.on(BALL_COMMITTED, handleWicketPush);
 simulatorEvents.on(BALL_COMMITTED, handleInningsSummary);
@@ -367,7 +371,7 @@ async function startServer() {
   // The unique index must exist before the first prediction is accepted.
   await Prediction.init();
   // Unique indexes for chat numbering and one commentary per ball.
-  await Promise.all([ChatMessage.init(), ChatCounter.init(), Commentary.init(), PushSubscription.init(), InningsSummary.init()]);
+  await Promise.all([ChatMessage.init(), ChatCounter.init(), Commentary.init(), PushSubscription.init(), InningsSummary.init(), OverPrediction.init()]);
 
   // Settle cycles that finished while settlement was missed.
   try {
@@ -401,6 +405,7 @@ async function shutdown() {
 
   simulatorEvents.off(BALL_COMMITTED, publishBall);
   simulatorEvents.off(BALL_COMMITTED, handlePredictionSettlement);
+  simulatorEvents.off(BALL_COMMITTED, handleOverSettlement);
   simulatorEvents.off(BALL_COMMITTED, handleCommentary);
   simulatorEvents.off(BALL_COMMITTED, handleWicketPush);
   simulatorEvents.off(BALL_COMMITTED, handleInningsSummary);

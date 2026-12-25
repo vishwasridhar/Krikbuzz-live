@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { useLiveMatch } from "./useLiveMatch.js";
 import Login from "./Login.jsx";
 import Ask from "./Ask.jsx";
+import OverPredict from "./OverPredict.jsx";
 import { readStore, writeStore } from "./store.js";
 import { alertsSupported, currentSubscription, enableAlerts, disableAlerts } from "./alerts.js";
 
@@ -108,9 +109,10 @@ export default function App() {
                 <a className="button" href="#/login">Log in or sign up</a>
               </section>
             )}
-            {session && <Predict match={match} call={call} />}
+            {session && match && <OverPredict match={match} call={call} />}
             {session && <Ask call={call} />}
-            <Leaderboard cycle={match?.cycle} phase={match?.phase} />
+            <Leaderboard cycle={match?.cycle} phase={match?.phase}
+              over={Math.floor((match?.score.legalBalls ?? 0) / 6)} />
           </div>
           <div className="col live">
             <Commentary lines={live.commentary} balls={live.balls} loading={loading} />
@@ -307,81 +309,14 @@ function Admin({ match, call }) {
   );
 }
 
-function Predict({ match, call }) {
-  const [mine, setMine] = useState(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!match) return;
-    call("/api/predictions/demo")
-      .then((d) => { setMine(d.predictions); setError(""); })
-      .catch((e) => setError(e.message));
-  }, [match?.cycle, match?.phase, attempt]);
-
-  if (!match) return null;
-  if (!mine) {
-    return (
-      <section className="card">
-        <h2>Who will win?</h2>
-        {error ? (
-          <>
-            <p className="error" role="alert">{error}</p>
-            <button onClick={() => { setError(""); setAttempt(attempt + 1); }}>Try again</button>
-          </>
-        ) : <Skeleton rows={1} />}
-      </section>
-    );
-  }
-  const current = mine.find((p) => p.cycle === match.cycle);
-  const open = match.phase === "first_innings" || match.phase === "innings_break";
-  const last = mine.find((p) => p.status === "settled");
-
-  const predict = async (predictedWinner) => {
-    setError("");
-    setBusy(true);
-    try {
-      const data = await call("/api/predictions", { matchId: "demo", predictedWinner });
-      setMine((old) => [data.prediction, ...old]);
-    } catch (e) {
-      setError(e.message);
-    }
-    setBusy(false);
-  };
-
-  return (
-    <section className="card">
-      <h2>Who will win?</h2>
-      {current ? (
-        <p>You picked <b>{current.predictedWinner}</b>
-          {current.status === "settled" ? ` · ${current.points} points` : " · waiting for result"}</p>
-      ) : open ? (
-        <div className="row">
-          {[match.teams.home.shortName, match.teams.away.shortName].map((team) => (
-            <button key={team} className={team.toLowerCase()} disabled={busy} aria-label={`Predict ${team} wins`}
-              onClick={() => predict(team)}>{team}</button>
-          ))}
-        </div>
-      ) : (
-        <p className="muted">Predictions are closed until the next match.</p>
-      )}
-      {last && last !== current && (
-        <p className="muted">Last result: {last.predictedWinner} · {last.points} points</p>
-      )}
-      {error && <p className="error" role="alert">{error}</p>}
-    </section>
-  );
-}
-
-function Leaderboard({ cycle, phase }) {
+function Leaderboard({ cycle, phase, over }) {
   const [rows, setRows] = useState(() => readStore("krikbuzz-board"));
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     // Settlement runs just after the match ends, so look again shortly.
     const load = () =>
-      api("/api/leaderboard?limit=10")
+      api("/api/matches/demo/leaderboard")
         .then((d) => {
           setRows(d.leaderboard);
           writeStore("krikbuzz-board", d.leaderboard);
@@ -391,7 +326,7 @@ function Leaderboard({ cycle, phase }) {
     load();
     const timer = setTimeout(load, 3000);
     return () => clearTimeout(timer);
-  }, [cycle, phase, attempt]);
+  }, [cycle, phase, over, attempt]);
 
   return (
     <section className="card">
