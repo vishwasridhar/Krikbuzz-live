@@ -1,0 +1,83 @@
+const Match = require("../models/match");
+const OverPrediction = require("../models/overPrediction");
+const { authenticateToken } = require("../middleware/authMiddleware");
+
+const BUCKETS = ["0-5", "6-10", "11+"];
+const fail = (res, status, message) =>
+  res.status(status).json({ success: false, message });
+
+// The next over that has not started yet (over numbers start at 0).
+const nextOver = (match) => {
+  if (match.phase === "innings_break") return { innings: 2, over: 0 };
+  return {
+    innings: match.currentInnings,
+    over: Math.ceil(match.score.legalBalls / 6),
+  };
+};
+
+module.exports = (router) => {
+  // POST /api/matches/:id/predictions — predict runs in the next over.
+  router.post("/:id/predictions", authenticateToken, async (req, res, next) => {
+    try {
+      const { innings, over, bucket } = req.body || {};
+      if (!BUCKETS.includes(bucket)) {
+        return fail(res, 400, `bucket must be one of: ${BUCKETS.join(", ")}.`);
+      }
+      if (!Number.isInteger(innings) || !Number.isInteger(over)) {
+        return fail(res, 400, "innings and over must be integers.");
+      }
+      const match = await Match.findOne({ matchId: req.params.id }).lean();
+      if (!match) return fail(res, 404, "Match not found.");
+      if (match.status !== "live") {
+        return fail(res, 409, "Over predictions are closed.");
+      }
+      const open = nextOver(match);
+      if (open.innings !== innings || open.over !== over || over >= match.totalOvers) {
+        return fail(res, 409, "That over is no longer open for prediction.");
+      }
+      // One prediction per user per over; changing it before the over
+      // starts updates the same row.
+      const prediction = await OverPrediction.findOneAndUpdate(
+        { user: req.user._id, match: match._id, cycle: match.cycle, innings, over },
+        { $set: { matchId: match.matchId, bucket, status: "pending", points: 0, actualRuns: null } },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+      return res.status(201).json({
+        success: true,
+        prediction: {
+          id: String(prediction._id),
+          matchId: prediction.matchId,
+          cycle: prediction.cycle,
+          innings: prediction.innings,
+          over: prediction.over,
+          bucket: prediction.bucket,
+          status: prediction.status,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // GET /api/matches/:id/predictions — your own over predictions.
+  router.get("/:id/predictions", authenticateToken, async (req, res, next) => {
+    try {
+      const match = await Match.findOne({ matchId: req.params.id }).lean();
+      if (!match) return fail(res, 404, "Match not found.");
+      const predictions = await OverPrediction.find({
+        user: req.user._id, match: match._id, cycle: match.cycle,
+      }).sort({ innings: 1, over: 1 }).lean();
+      return res.status(200).json({
+        success: true,
+        count: predictions.length,
+        predictions: predictions.map((p) => ({
+          id: String(p._id), innings: p.innings, over: p.over,
+          bucket: p.bucket, actualRuns: p.actualRuns,
+          points: p.points, status: p.status,
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+};

@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const Prediction = require("../models/prediction");
+const OverPrediction = require("../models/overPrediction");
 const User = require("../models/user");
 
 const DEFAULT_LIMIT = 50;
@@ -20,6 +21,7 @@ router.get("/", async (req, res, next) => {
 
     const rows = await Prediction.aggregate([
       { $match: { status: "settled" } },
+      { $unionWith: { coll: OverPrediction.collection.name, pipeline: [{ $match: { status: "settled" } }] } },
       { $group: { _id: "$user", totalPoints: { $sum: "$points" } } },
       {
         $lookup: {
