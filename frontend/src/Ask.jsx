@@ -37,7 +37,10 @@ export default function Ask({ call }) {
     setBusy(true);
     setAnswer("");
     try {
-      const data = await call("/api/ask", { matchId: "demo", question: text });
+      const data = await call(
+        "https://krikbuzz-live-qqen.onrender.com/api/ask",
+        { matchId: "demo", question: text },
+      );
       if (!alive.current) return;
       setAnswer(data.answer);
       if (aloud) speak(data.answer);
@@ -60,7 +63,8 @@ export default function Ask({ call }) {
       ask(heard, true);
     };
     session.onerror = (e) => {
-      if (e.error !== "aborted") setVoiceError(VOICE_ERRORS[e.error] || "Voice input failed.");
+      if (e.error !== "aborted")
+        setVoiceError(VOICE_ERRORS[e.error] || "Voice input failed.");
     };
     session.onend = () => setListening(false);
     recognition.current = session;
@@ -75,15 +79,38 @@ export default function Ask({ call }) {
   return (
     <section className="card" aria-labelledby="ask-title">
       <h2 id="ask-title">Ask the Match</h2>
-      <form className="row" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
-        <input value={question} maxLength={300} aria-label="Your question about the match"
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          ask(question);
+        }}
+      >
+        <input
+          value={question}
+          maxLength={300}
+          aria-label="Your question about the match"
           placeholder={listening ? "Listening…" : "Ask about this match"}
-          onChange={(e) => setQuestion(e.target.value)} />
+          onChange={(e) => setQuestion(e.target.value)}
+        />
         {Recognition && (
-          <button type="button" className={listening ? "mic on" : "mic"} onClick={listen}
-            aria-pressed={listening} aria-label={listening ? "Stop listening" : "Ask by voice"}>
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-              strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <button
+            type="button"
+            className={listening ? "mic on" : "mic"}
+            onClick={listen}
+            aria-pressed={listening}
+            aria-label={listening ? "Stop listening" : "Ask by voice"}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
               <rect x="9" y="3" width="6" height="11" rx="3" />
               <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
             </svg>
@@ -91,15 +118,41 @@ export default function Ask({ call }) {
         )}
         <button disabled={busy}>Ask</button>
       </form>
-      {!Recognition && <p className="muted small">Voice input is not supported in this browser.</p>}
+      {!Recognition && (
+        <p className="muted small">
+          Voice input is not supported in this browser.
+        </p>
+      )}
       <div className="chips">
-        {["Who is winning?", "Current run rate?", "What happened in the last over?"].map((q) => (
-          <button key={q} className="ghost" disabled={busy} onClick={() => { setQuestion(q); ask(q); }}>{q}</button>
+        {[
+          "Who is winning?",
+          "Current run rate?",
+          "What happened in the last over?",
+        ].map((q) => (
+          <button
+            key={q}
+            className="ghost"
+            disabled={busy}
+            onClick={() => {
+              setQuestion(q);
+              ask(q);
+            }}
+          >
+            {q}
+          </button>
         ))}
       </div>
-      {voiceError && <p className="error" role="alert">{voiceError}</p>}
+      {voiceError && (
+        <p className="error" role="alert">
+          {voiceError}
+        </p>
+      )}
       <div role="status">
-        {busy && <p className="muted typing">Checking the match<span>…</span></p>}
+        {busy && (
+          <p className="muted typing">
+            Checking the match<span>…</span>
+          </p>
+        )}
         {answer && <p className="answer">{answer}</p>}
       </div>
     </section>

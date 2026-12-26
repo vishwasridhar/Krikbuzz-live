@@ -11,7 +11,10 @@ export default function OverPredict({ call, match }) {
 
   const predict = async (bucket) => {
     try {
-      await call(`/api/matches/${match.matchId}/predictions`, { innings, over, bucket });
+      await call(
+        `https://krikbuzz-live-qqen.onrender.com/api/matches/${match.matchId}/predictions`,
+        { innings, over, bucket },
+      );
       setMessage(`Saved: ${bucket} runs in over ${over + 1}.`);
     } catch (e) {
       setMessage(e.message);
@@ -20,11 +23,15 @@ export default function OverPredict({ call, match }) {
 
   return (
     <section className="card" aria-labelledby="over-predict">
-      <h2 id="over-predict">{open ? `Runs in over ${over + 1}?` : "Over predictions are closed"}</h2>
+      <h2 id="over-predict">
+        {open ? `Runs in over ${over + 1}?` : "Over predictions are closed"}
+      </h2>
       {open && (
         <div className="row">
           {["0-5", "6-10", "11+"].map((bucket) => (
-            <button key={bucket} type="button" onClick={() => predict(bucket)}>{bucket}</button>
+            <button key={bucket} type="button" onClick={() => predict(bucket)}>
+              {bucket}
+            </button>
           ))}
         </div>
       )}
