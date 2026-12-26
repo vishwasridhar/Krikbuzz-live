@@ -2,8 +2,8 @@
 
 A live cricket match centre with AI. An always-running demo match (`demo`, CSK vs MI) is streamed ball by ball to every fan, with predictions, a leaderboard, fan chat, AI commentary and "Ask the Match".
 
-**Live link:** _add your deployed frontend URL_
-**API:** _add your deployed backend URL_
+**Live link:** https://krikbuzz-live-two-brown.vercel.app
+**API:** https://krikbuzz-live-qqen.onrender.com ([health check](https://krikbuzz-live-qqen.onrender.com/api/health))
 
 ## Features
 
@@ -100,7 +100,7 @@ npm run preview          # http://localhost:4173
 
 | Name | Meaning |
 | --- | --- |
-| `VITE_API_URL` | Backend address, read at build time |
+| `VITE_API_URL` | Backend address, read at build time. `.env.production` holds the deployed backend |
 
 ### Make an admin
 
@@ -120,7 +120,7 @@ Protected routes need `Authorization: Bearer <token>`.
 | --- | --- | --- |
 | `GET /api/health` | – | `{ "status": "ok", ... }` |
 | `POST /api/auth/signup` | – | `{ email, password, name }` → `{ token, user }` (password 8+ characters) |
-| `POST /api/auth/login` | – | `{ email, password }` → `{ token, user }` |
+| `POST /api/auth/login` | – | `{ email, password }` → `{ token, user }`; add `"as": "admin"` for admin login (403 for fans) |
 | `GET /api/matches` | – | Matches with live score |
 | `GET /api/matches/:id/balls?since=<seq>` | – | `{ balls: [...] }` after `seq` |
 | `POST /api/matches/:id/predictions` | Fan | `{ innings, over, bucket }`; `over` starts at 0; bucket `0-5`, `6-10` or `11+` |

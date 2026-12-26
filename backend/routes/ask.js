@@ -12,9 +12,10 @@ const limiter = createChatRateLimiter({ maxMessages: 10, windowMs: 60000, duplic
 const fail = (res, status, message) =>
   res.status(status).json({ success: false, message });
 
-router.post("/", authenticateToken, async (req, res, next) => {
+// Shared by POST /api/ask and POST /api/matches/:id/ask (one rate limit).
+const ask = async (matchId, req, res, next) => {
   try {
-    const { matchId, question } = req.body || {};
+    const { question } = req.body || {};
     if (typeof matchId !== "string" || !/^[a-zA-Z0-9_-]{1,50}$/.test(matchId)) {
       return fail(res, 400, "A valid matchId is required.");
     }
@@ -37,6 +38,9 @@ router.post("/", authenticateToken, async (req, res, next) => {
   } catch (error) {
     next(error);
   }
-});
+};
+
+router.post("/", authenticateToken, (req, res, next) => ask(req.body?.matchId, req, res, next));
 
 module.exports = router;
+module.exports.ask = ask;

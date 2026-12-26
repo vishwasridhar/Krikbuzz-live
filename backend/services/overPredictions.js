@@ -1,7 +1,9 @@
 const Ball = require("../models/ball");
 const OverPrediction = require("../models/overPrediction");
 
-const POINTS = 5;
+const BUCKETS = ["0-5", "6-10", "11+"];
+const POINTS = 10; // the right bucket
+const NEAR_POINTS = 3; // the bucket next to the right one
 const bucketFor = (runs) => (runs <= 5 ? "0-5" : runs <= 10 ? "6-10" : "11+");
 
 // Settle every pending prediction for one completed over. Idempotent:
@@ -18,15 +20,17 @@ const settleOver = async ({ matchObjectId, cycle, innings, over }) => {
   const actualRuns = row?.runs ?? 0;
   const bucket = bucketFor(actualRuns);
   const base = { match: pending.match, cycle, innings, over, status: "pending" };
-  const correct = await OverPrediction.updateMany(
-    { ...base, bucket },
-    { $set: { status: "settled", actualRuns, points: POINTS } },
-  );
-  const incorrect = await OverPrediction.updateMany(
-    { ...base, bucket: { $ne: bucket } },
-    { $set: { status: "settled", actualRuns, points: 0 } },
-  );
-  return (correct.modifiedCount || 0) + (incorrect.modifiedCount || 0);
+  let settled = 0;
+  for (const choice of BUCKETS) {
+    const distance = Math.abs(BUCKETS.indexOf(choice) - BUCKETS.indexOf(bucket));
+    const points = distance === 0 ? POINTS : distance === 1 ? NEAR_POINTS : 0;
+    const result = await OverPrediction.updateMany(
+      { ...base, bucket: choice },
+      { $set: { status: "settled", actualRuns, points } },
+    );
+    settled += result.modifiedCount || 0;
+  }
+  return settled;
 };
 
 // Runs on every committed ball; settles the over when it completes
@@ -51,4 +55,4 @@ const handleOverSettlement = async (event) => {
   }
 };
 
-module.exports = { handleOverSettlement, settleOver, bucketFor, POINTS };
+module.exports = { handleOverSettlement, settleOver, bucketFor, BUCKETS, POINTS, NEAR_POINTS };
