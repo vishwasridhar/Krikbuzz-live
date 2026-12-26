@@ -34,7 +34,19 @@ export async function enableAlerts(token) {
       userVisibleOnly: true,
       applicationServerKey: toBytes(publicKey),
     }));
-  await api("/api/push/subscribe", { token, body: { matchId: "demo", subscription } });
+  await saveSubscription(token, subscription);
+}
+
+const saveSubscription = (token, subscription) =>
+  api("/api/push/subscribe", { token, body: { matchId: "demo", subscription } });
+
+// The browser can be subscribed while the server has no record (a failed save
+// or a cleared database), so save it again. True means alerts are really on.
+export async function syncAlerts(token) {
+  const subscription = await currentSubscription();
+  if (!subscription || Notification.permission !== "granted") return false;
+  await saveSubscription(token, subscription);
+  return true;
 }
 
 export async function disableAlerts(token) {

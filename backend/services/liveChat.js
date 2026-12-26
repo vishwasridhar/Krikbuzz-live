@@ -34,7 +34,7 @@ const sendHistory = async (client, options) => {
 };
 
 const unauthorized = () =>
-  new ChatError(401, "unauthorized", "A valid token is required for chat.");
+  new ChatError(401, "unauthorized", "Please log in again to chat.");
 
 const signIn = async (client, token) => {
   const user = typeof token === "string" && (await verifyToken(token));

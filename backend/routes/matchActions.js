@@ -1,6 +1,7 @@
 const Match = require("../models/match");
 const OverPrediction = require("../models/overPrediction");
 const { authenticateToken } = require("../middleware/authMiddleware");
+const { getLeaderboard } = require("../services/leaderboardService");
 
 const BUCKETS = ["0-5", "6-10", "11+"];
 const fail = (res, status, message) =>
@@ -57,6 +58,16 @@ module.exports = (router) => {
     } catch (error) {
       next(error);
     }
+  });
+
+  // GET /api/matches/:id/leaderboard — frontend leaderboard.
+  router.get("/:id/leaderboard", async (req, res, next) => {
+    try {
+      const match = await Match.findOne({ matchId: req.params.id }).lean();
+      if (!match) return fail(res, 404, "Match not found.");
+      const leaderboard = await getLeaderboard(50);
+      return res.status(200).json({ success: true, count: leaderboard.length, leaderboard });
+    } catch (error) { next(error); }
   });
 
   // GET /api/matches/:id/predictions — your own over predictions.

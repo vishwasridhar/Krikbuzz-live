@@ -4,8 +4,9 @@ import { useLiveMatch } from "./useLiveMatch.js";
 import Login from "./Login.jsx";
 import Ask from "./Ask.jsx";
 import OverPredict from "./OverPredict.jsx";
+import WinnerPredict from "./WinnerPredict.jsx";
 import { readStore, writeStore } from "./store.js";
-import { alertsSupported, currentSubscription, enableAlerts, disableAlerts } from "./alerts.js";
+import { alertsSupported, syncAlerts, enableAlerts, disableAlerts } from "./alerts.js";
 
 const readSession = () => readStore("krikbuzz-session");
 
@@ -24,16 +25,22 @@ export default function App() {
   const route = useRoute();
   const [session, setSession] = useState(readSession);
   const token = session?.token;
-  const live = useLiveMatch(token);
+  const [expired, setExpired] = useState(false);
+  const live = useLiveMatch(token, () => {
+    setExpired(true);
+    saveSession(null);
+  });
   const [showAdmin, setShowAdmin] = useState(false);
   const isAdmin = session?.user.role === "admin";
 
   const saveSession = (value) => {
     writeStore("krikbuzz-session", value);
+    if (value) setExpired(false);
     setSession(value);
   };
   const [tab, setTab] = useState("live");
   const logOut = () => {
+    setExpired(false);
     disableAlerts(token).catch(() => {});
     saveSession(null);
   };
@@ -45,7 +52,10 @@ export default function App() {
     try {
       return await api(path, { token, body });
     } catch (error) {
-      if (error.status === 401) saveSession(null);
+      if (error.status === 401) {
+        setExpired(true);
+        saveSession(null);
+      }
       throw error;
     }
   };
@@ -110,6 +120,7 @@ export default function App() {
               </section>
             )}
             {session && match && <OverPredict match={match} call={call} />}
+            {session && match && <WinnerPredict match={match} call={call} />}
             {session && <Ask call={call} />}
             <Leaderboard cycle={match?.cycle} phase={match?.phase}
               over={Math.floor((match?.score.legalBalls ?? 0) / 6)} />
@@ -118,7 +129,7 @@ export default function App() {
             <Commentary lines={live.commentary} balls={live.balls} loading={loading} />
           </div>
           <div className="col chatcol">
-            <Chat live={live} signedIn={Boolean(session)} me={session?.user.id} />
+            <Chat live={live} signedIn={Boolean(session)} me={session?.user.id} expired={expired} />
           </div>
         </div>
       </main>
@@ -160,8 +171,8 @@ function Alerts({ token }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   useEffect(() => {
-    currentSubscription().then((s) => setOn(Boolean(s))).catch(() => {});
-  }, []);
+    syncAlerts(token).then(setOn).catch((e) => setNote(e.message));
+  }, [token]);
 
   const toggle = async () => {
     setBusy(true);
@@ -367,7 +378,7 @@ function Commentary({ lines, balls, loading }) {
   );
 }
 
-function Chat({ live, signedIn, me }) {
+function Chat({ live, signedIn, me, expired }) {
   const [text, setText] = useState("");
   const list = useRef(null);
   useEffect(() => {
@@ -383,7 +394,10 @@ function Chat({ live, signedIn, me }) {
     <section className="card chat">
       <h2>Fan chat</h2>
       {!signedIn ? (
-        <p className="muted">Log in to read and send messages.</p>
+        <p className="muted" role="status">
+          {expired ? "Your session ended. Please " : "Please "}
+          <a href="#/login">log in</a> to read and send messages.
+        </p>
       ) : (
         <>
           {!live.historyLoaded && live.online && <Skeleton />}

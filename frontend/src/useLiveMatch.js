@@ -10,7 +10,7 @@ const addBySeq = (list, item) =>
 
 // Scoreboard is polled (phase changes send no event); balls, commentary and
 // chat arrive on the WebSocket. The last scorecard is saved for offline use.
-export function useLiveMatch(token) {
+export function useLiveMatch(token, onSessionExpired) {
   const [saved] = useState(() => readStore("krikbuzz-scorecard") || {});
   const [match, setMatch] = useState(saved.match || null);
   const [savedAt, setSavedAt] = useState(saved.at || null);
@@ -105,7 +105,9 @@ export function useLiveMatch(token) {
         } else if (type === "chat_message") {
           setMessages((old) => byId([...old, data]).slice(-100));
         } else if (type === "chat_error") {
-          setChatError(data.message);
+          // The saved login is no longer accepted: sign out instead of showing an error.
+          if (data.code === "unauthorized") onSessionExpired();
+          else setChatError(data.message);
         }
       };
       ws.onclose = () => {
@@ -124,6 +126,7 @@ export function useLiveMatch(token) {
       setOnline(false);
       setMessages([]);
       setHistoryLoaded(false);
+      setChatError("");
     };
   }, [ready, token]);
 
