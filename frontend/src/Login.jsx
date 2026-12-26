@@ -3,6 +3,7 @@ import { api } from "./api.js";
 
 export default function Login({ onDone }) {
   const [signup, setSignup] = useState(false);
+  const [admin, setAdmin] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -13,8 +14,12 @@ export default function Login({ onDone }) {
     setBusy(true);
     setError("");
     try {
-      const data = await api(`/api/auth/${signup ? "signup" : "login"}`, { body: form });
-      onDone({ token: data.token, user: data.user });
+      const data = await api(`/api/auth/${signup ? "signup" : "login"}`, {
+        body: admin ? { ...form, as: "admin" } : form,
+      });
+      // Guards against an older backend that ignores "as".
+      if (admin && data.user.role !== "admin") throw new Error("This account is not an admin.");
+      onDone({ token: data.token, user: data.user }, admin);
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -23,6 +28,13 @@ export default function Login({ onDone }) {
 
   const toggle = () => {
     setSignup(!signup);
+    setError("");
+  };
+
+  // Admins are never created by signup, so admin mode is log in only.
+  const pickRole = (value) => {
+    setAdmin(value);
+    setSignup(false);
     setError("");
   };
 
@@ -39,8 +51,16 @@ export default function Login({ onDone }) {
 
       <section className="panel">
         <form onSubmit={submit} aria-busy={busy}>
-          <h2 key={String(signup)}>{signup ? "Create your account" : "Welcome back"}</h2>
-          <p className="muted">{signup ? "Sign up to predict and chat." : "Log in to predict and chat."}</p>
+          <div className="roles" role="group" aria-label="Login type">
+            {[[false, "Fan login"], [true, "Admin login"]].map(([value, label]) => (
+              <button key={label} type="button" aria-pressed={admin === value} disabled={busy}
+                onClick={() => pickRole(value)}>{label}</button>
+            ))}
+          </div>
+          <h2 key={`${signup}-${admin}`}>{signup ? "Create your account" : admin ? "Admin sign in" : "Welcome back"}</h2>
+          <p className="muted">
+            {signup ? "Sign up to predict and chat." : admin ? "Log in to start and stop matches." : "Log in to predict and chat."}
+          </p>
           {signup && (
             <label>Name
               <input autoComplete="name" value={form.name} onChange={set("name")} required />
@@ -55,10 +75,12 @@ export default function Login({ onDone }) {
               value={form.password} onChange={set("password")} required />
           </label>
           {error && <p className="error" role="alert">{error}</p>}
-          <button disabled={busy}>{busy ? "Please wait…" : signup ? "Sign up" : "Log in"}</button>
-          <button type="button" className="link" onClick={toggle}>
-            {signup ? "I already have an account" : "New here? Sign up"}
-          </button>
+          <button disabled={busy}>{busy ? "Please wait…" : signup ? "Sign up" : admin ? "Log in as admin" : "Log in"}</button>
+          {!admin && (
+            <button type="button" className="link" onClick={toggle}>
+              {signup ? "I already have an account" : "New here? Sign up"}
+            </button>
+          )}
         </form>
       </section>
     </main>

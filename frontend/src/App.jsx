@@ -62,8 +62,10 @@ export default function App() {
 
   if (route === "#/login" && !session) {
     return (
-      <Login onDone={(value) => {
+      <Login onDone={(value, asAdmin) => {
         saveSession(value);
+        // Admin login lands with the match controls already open.
+        setShowAdmin(asAdmin);
         window.location.hash = "#/";
       }} />
     );

@@ -159,6 +159,38 @@ test("login rejects an unknown email", async () => {
   }
 });
 
+test("admin login lets admins in and turns fans away", async () => {
+  const record = {
+    current: {
+      _id: "user-123",
+      name: "Vishwa",
+      email: "vishwa@example.com",
+      password: await bcrypt.hash("Test@12345", 10),
+      role: "fan",
+    },
+  };
+  const server = await buildTestServer(record);
+  const login = (password) =>
+    post(server.baseUrl, "/api/auth/login", {
+      email: "vishwa@example.com",
+      password,
+      as: "admin",
+    });
+  try {
+    const fan = await login("Test@12345");
+    assert.equal(fan.status, 403);
+    assert.equal("token" in (await fan.json()), false);
+    assert.equal((await login("Wrong@123")).status, 401);
+
+    record.current.role = "admin";
+    const admin = await login("Test@12345");
+    assert.equal(admin.status, 200);
+    assert.equal((await admin.json()).user.role, "admin");
+  } finally {
+    await server.close();
+  }
+});
+
 test("login rejects missing credentials", async () => {
   const server = await buildTestServer({});
   try {

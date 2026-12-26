@@ -98,7 +98,7 @@ const createAuthRouter = (UserModel = User) => {
   // Log in an existing fan or admin.
   router.post("/login", async (req, res) => {
     try {
-      const { email, password } = req.body || {};
+      const { email, password, as } = req.body || {};
 
       if (
         typeof email !== "string" ||
@@ -133,6 +133,13 @@ const createAuthRouter = (UserModel = User) => {
       if (!isPasswordValid) {
         return res.status(401).json({
           message: "Invalid email or password",
+        });
+      }
+
+      // Checked after the password, so roles are not revealed to strangers.
+      if (as === "admin" && existingUser.role !== "admin") {
+        return res.status(403).json({
+          message: "This account is not an admin",
         });
       }
 
