@@ -5,6 +5,7 @@ import Login from "./Login.jsx";
 import Ask from "./Ask.jsx";
 import OverPredict from "./OverPredict.jsx";
 import WinnerPredict from "./WinnerPredict.jsx";
+import LiveScores from "./LiveScores.jsx";
 import { readStore, writeStore } from "./store.js";
 import {
   alertsSupported,
@@ -145,6 +146,7 @@ export default function App() {
         />
         {session && match && <Alerts token={token} />}
         <Summaries list={live.summaries} />
+        <LiveScores />
         <div className="grid">
           <div className="col play">
             {!session && (
@@ -415,7 +417,7 @@ function Admin({ match, call }) {
       setNote(
         (
           await call(
-            `https://krikbuzz-live-qqen.onrender.com/api/admin/match/${action}`,
+            `/api/admin/match/${action}`,
             {},
           )
         ).message,
