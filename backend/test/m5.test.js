@@ -22,7 +22,6 @@ const Commentary = require("../models/commentary");
 const rooms = require("../services/matchRooms");
 const { moderateMessage, moderateLocally } = require("../services/moderation");
 const { handleCommentary } = require("../services/commentaryService");
-const { simulatorEvents, BALL_COMMITTED } = require("../services/simulatorEvents");
 
 const query = (value) => {
   const chain = {
@@ -326,7 +325,7 @@ test("M5", async (t) => {
     let release;
     fakeAi(t2, () => new Promise((resolve) => { release = resolve; }));
     const started = Date.now();
-    simulatorEvents.emit(BALL_COMMITTED, event(105));
+    handleCommentary(event(105));
     assert.ok(Date.now() - started < 100);
     await until(() => release, "AI call");
     assert.ok(!commentaries.some((c) => c.seq === 105));

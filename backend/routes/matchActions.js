@@ -1,6 +1,6 @@
 const Match = require("../models/match");
 const OverPrediction = require("../models/overPrediction");
-const { authenticateToken, requireAdmin } = require("../middleware/authMiddleware");
+const { authenticateToken } = require("../middleware/authMiddleware");
 const { ChatError, postMessage } = require("../services/chatService");
 const { BUCKETS } = require("../services/overPredictions");
 const { ask } = require("./ask");
@@ -35,27 +35,6 @@ module.exports = (router) => {
 
   // POST /api/matches/:id/ask {question}
   router.post("/:id/ask", authenticateToken, (req, res, next) => ask(req.params.id, req, res, next));
-
-  // POST /api/matches/:id/simulate — admin only. Makes sure the match is
-  // running: resumes a stopped match or starts the next one after a result.
-  router.post("/:id/simulate", authenticateToken, requireAdmin, async (req, res, next) => {
-    try {
-      const matchId = req.params.id;
-      const match = await Match.findOne({ matchId }).lean();
-      if (!match) return fail(res, 404, "Match not found.");
-      let message = "The match is already running.";
-      if (match.stopped) {
-        await Match.updateOne({ matchId }, { $set: { stopped: false } });
-        message = "Match resumed.";
-      } else if (match.phase === "match_break" || match.status !== "live") {
-        await Match.updateOne({ matchId }, { $set: { startRequested: true, nextActionAt: null } });
-        message = "New match starting.";
-      }
-      return res.status(200).json({ success: true, message });
-    } catch (error) {
-      next(error);
-    }
-  });
 
   // POST /api/matches/:id/predictions — predict runs in the next over.
   router.post("/:id/predictions", authenticateToken, async (req, res, next) => {

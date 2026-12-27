@@ -1,7 +1,7 @@
 // Chat events on the existing /ws server. The ball feed stays public;
 // reading and sending chat needs a JWT.
 const jwt = require("jsonwebtoken");
-const Match = require("../models/match");
+const { LOUNGE_ID, findRoom } = require("./chatRoom");
 const { authenticateToken } = require("../middleware/authMiddleware");
 const rooms = require("./matchRooms");
 const { ChatError, postMessage, getHistory } = require("./chatService");
@@ -21,7 +21,7 @@ const verifyToken = (token) =>
   });
 
 const findMatch = async (matchId) => {
-  const match = await Match.findOne({ matchId }).lean();
+  const match = await findRoom(matchId);
   if (!match) throw new ChatError(404, "not_found", "Match not found.");
   return match;
 };
@@ -100,7 +100,7 @@ const reportError = (client, event, error) => {
 const attachLiveChat = (wss) => {
   wss.on("connection", (ws, request) => {
     const url = new URL(request.url, "http://localhost");
-    const matchId = url.searchParams.get("matchId") || "demo";
+    const matchId = url.searchParams.get("matchId") || LOUNGE_ID;
     // server.js closes connections with an invalid matchId.
     if (!/^[a-zA-Z0-9_-]{1,50}$/.test(matchId)) return;
 

@@ -1,6 +1,6 @@
 const express = require("express");
 
-const Match = require("../models/match");
+const { findRoom } = require("../services/chatRoom");
 const { authenticateToken } = require("../middleware/authMiddleware");
 const {
   ChatError,
@@ -28,7 +28,7 @@ const createChatRouter = (limiter = sharedLimiter) => {
   // Also delivered live to everyone connected to this match on /ws.
   router.post("/:matchId", async (req, res, next) => {
     try {
-      const match = await Match.findOne({ matchId: req.params.matchId }).lean();
+      const match = await findRoom(req.params.matchId);
       if (!match) return fail(res, 404, "Match not found.");
 
       // The sender is the authenticated user; any client-supplied name is ignored.
@@ -47,7 +47,7 @@ const createChatRouter = (limiter = sharedLimiter) => {
   // Returns the newest page. Pass ?before=<nextCursor> for older messages.
   router.get("/:matchId", async (req, res, next) => {
     try {
-      const match = await Match.findOne({ matchId: req.params.matchId }).lean();
+      const match = await findRoom(req.params.matchId);
       if (!match) return fail(res, 404, "Match not found.");
 
       const page = await getHistory(match, req.query);

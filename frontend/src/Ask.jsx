@@ -8,7 +8,7 @@ const VOICE_ERRORS = {
   network: "Voice needs an internet connection.",
 };
 
-export default function Ask({ call, path = "/api/ask", body = { matchId: "demo" } }) {
+export default function Ask({ call, path, body }) {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [voiceError, setVoiceError] = useState("");

@@ -31,13 +31,12 @@ const toScoreboard = (document) => {
 // Return all available matches.
 router.get("/", async (req, res, next) => {
   try {
-    // Never expose legacy simulator records through the production matches API.
+    // Legacy simulator records are never returned.
     const matches = await Match.find({ matchId: { $ne: "demo" } }).sort({ createdAt: -1 });
 
     return res.status(200).json({
       success: true,
       count: matches.length,
-      autoRestart: false,
       matches: matches.map(toScoreboard),
     });
   } catch (error) {
@@ -86,7 +85,7 @@ router.get("/:id/balls", async (req, res, next) => {
 });
 
 // Routes required by the problem statement: predictions, leaderboard,
-// chat, ask and simulate under /api/matches/:id.
+// chat and ask under /api/matches/:id.
 require("./matchActions")(router);
 
 module.exports = router;

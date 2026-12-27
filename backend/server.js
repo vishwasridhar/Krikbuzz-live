@@ -30,23 +30,15 @@ const matchRoutes = require("./routes/matches");
 const predictionRoutes = require("./routes/predictions");
 const leaderboardRoutes = require("./routes/leaderboard");
 const chatRoutes = require("./routes/chat");
-const adminRoutes = require("./routes/admin");
 const askRoutes = require("./routes/ask");
 const pushRoutes = require("./routes/push");
 const summaryRoutes = require("./routes/summaries");
 const bus = require("./services/bus");
 const InningsSummary = require("./models/inningsSummary");
-const { handleInningsSummary } = require("./services/summaryService");
-const { handleWicketPush } = require("./services/pushService");
 const { attachLiveChat } = require("./services/liveChat");
+const { LOUNGE_ID } = require("./services/chatRoom");
 const { handleCommentary } = require("./services/commentaryService");
 
-const {
-  handlePredictionSettlement,
-  reconcilePredictions,
-} = require("./services/predictionScoring");
-
-const { handleOverSettlement } = require("./services/overPredictions");
 const realPersistence = require("./services/realPersistence");
 const RealMatch = require("./models/realMatch");
 const RealBall = require("./models/realBall");
@@ -54,12 +46,6 @@ const RealCommentary = require("./models/realCommentary");
 const RealInningsSummary = require("./models/realInningsSummary");
 let realPersistenceTimer = null;
 let realHistoryTimer = null;
-let realPersistenceBusy = false;
-
-const {
-  simulatorEvents,
-  BALL_COMMITTED,
-} = require("./services/simulatorEvents");
 
 // WebSocket server
 const wss = new WebSocketServer({
@@ -93,7 +79,6 @@ app.use("/api/matches", matchRoutes);
 app.use("/api/predictions", predictionRoutes);
 app.use("/api/leaderboard", leaderboardRoutes);
 app.use("/api/chat", chatRoutes);
-app.use("/api/admin", adminRoutes);
 app.use("/api/ask", askRoutes);
 app.use("/api/push", pushRoutes);
 app.use("/api/summaries", summaryRoutes);
@@ -137,8 +122,8 @@ function sendBall(client, ball) {
   client.lastSentSeq = seq;
 }
 
-// Listen for committed simulator balls
-function handleBallCommitted(event) {
+// Live balls arriving over the bus (another instance may publish them).
+function handleBall(event) {
   if (!event || !event.matchId || !event.seq) {
     return;
   }
@@ -157,17 +142,7 @@ function handleBallCommitted(event) {
     sendBall(client, event);
   }
 }
-
-// Balls go to every instance; the listeners below run only where bowled.
-bus.on("ball", handleBallCommitted);
-const publishBall = (event) => bus.publish("ball", event);
-simulatorEvents.on(BALL_COMMITTED, publishBall);
-// Registered after the WebSocket listener; runs asynchronously.
-simulatorEvents.on(BALL_COMMITTED, handlePredictionSettlement);
-simulatorEvents.on(BALL_COMMITTED, handleOverSettlement);
-simulatorEvents.on(BALL_COMMITTED, handleCommentary);
-simulatorEvents.on(BALL_COMMITTED, handleWicketPush);
-simulatorEvents.on(BALL_COMMITTED, handleInningsSummary);
+bus.on("ball", handleBall);
 
 // WebSocket connection
 wss.on("connection", async (ws, request) => {
@@ -176,7 +151,7 @@ wss.on("connection", async (ws, request) => {
     `http://${request.headers.host || "localhost"}`,
   );
 
-  const matchId = requestUrl.searchParams.get("matchId") || "demo";
+  const matchId = requestUrl.searchParams.get("matchId") || LOUNGE_ID;
   const sinceParam = requestUrl.searchParams.get("since") || "0";
   const since = Number(sinceParam);
 
@@ -229,6 +204,13 @@ wss.on("connection", async (ws, request) => {
       });
     }
   });
+
+  // The fan chat lounge has no ball history to replay.
+  if (matchId === LOUNGE_ID) {
+    client.replaying = false;
+    sendMessage(ws, { type: "replay_complete", data: { matchId, lastSeq: since } });
+    return;
+  }
 
   try {
     const match = await Match.findOne({ matchId }).lean();
@@ -383,27 +365,6 @@ async function startServer() {
   // Unique indexes for chat numbering and real-cricket persistence.
   await Promise.all([ChatMessage.init(), ChatCounter.init(), Commentary.init(), PushSubscription.init(), InningsSummary.init(), OverPrediction.init(), RealMatch.init(), RealBall.init(), RealCommentary.init(), RealInningsSummary.init()]);
 
-  // Remove only the old simulator match and its dependent simulator records.
-  // Real cricket data lives in realMatches/realBalls/realCommentaries/realInningsSummaries
-  // and is deliberately not touched.
-  const oldDemo = await Match.findOne({ matchId: "demo" }).select("_id").lean();
-  if (oldDemo) {
-    await Promise.all([
-      Ball.deleteMany({ matchId: oldDemo._id }),
-      Commentary.deleteMany({ match: oldDemo._id }),
-      InningsSummary.deleteMany({ match: oldDemo._id }),
-    ]);
-    await Match.deleteOne({ _id: oldDemo._id, matchId: "demo" });
-    console.log("Removed legacy demo simulator data from MongoDB.");
-  }
-
-  // Settle cycles that finished while settlement was missed.
-  try {
-    await reconcilePredictions();
-  } catch (error) {
-    console.error("Prediction reconciliation error:", error.message);
-  }
-
   // After a Redis outage, clients reconnect and replay the balls they missed.
   await bus.connect({
     onResync: () => wss.clients.forEach((ws) => ws.close(1012, "Resync")),
@@ -417,38 +378,35 @@ async function startServer() {
     console.log(`Server running on port ${PORT}`);
     console.log(`WebSocket endpoint: ws://localhost:${PORT}/ws`);
 
-    // The demo ball simulator is intentionally disabled in production.
-    // Persist genuine scraper data independently from simulator collections.
-    const syncRealData = async () => {
-      if (realPersistenceBusy || mongoose.connection.readyState !== 1 || !process.env.SCRAPER_URL) return;
-      realPersistenceBusy = true;
-      try {
-        const result = await realPersistence.syncLiveMatches();
-        if (result.length) console.log(`Real cricket persistence: synced ${result.length} live matches`);
-      } catch (error) {
-        console.error("Real cricket persistence error:", error.message);
-      } finally {
-        realPersistenceBusy = false;
-      }
+    // Persist genuine scraper data. The two jobs share one queue, so they never
+    // overlap and neither one is skipped because the other is running.
+    let queue = Promise.resolve();
+    const canSync = () => mongoose.connection.readyState === 1 && process.env.SCRAPER_URL;
+    const schedule = (label, job) => {
+      let waiting = false;
+      return () => {
+        if (waiting || !canSync()) return;
+        waiting = true;
+        queue = queue.then(async () => {
+          try {
+            const done = await job();
+            if (done.length) console.log(`${label}: ${done.length} matches`);
+          } catch (error) {
+            console.error(`${label} error:`, error.message);
+          } finally {
+            waiting = false;
+          }
+        });
+      };
     };
-    syncRealData();
-    realPersistenceTimer = setInterval(syncRealData, 30000);
-    realPersistenceTimer.unref();
 
-    const archiveRecentMatches = async () => {
-      if (realPersistenceBusy || mongoose.connection.readyState !== 1 || !process.env.SCRAPER_URL) return;
-      realPersistenceBusy = true;
-      try {
-        const archived = await realPersistence.syncRecentMatches();
-        if (archived.length) console.log(`Real cricket history: archived ${archived.length} matches`);
-      } catch (error) {
-        console.error("Real cricket history archive error:", error.message);
-      } finally {
-        realPersistenceBusy = false;
-      }
-    };
-    archiveRecentMatches();
-    realHistoryTimer = setInterval(archiveRecentMatches, 10 * 60 * 1000);
+    const syncLive = schedule("Real cricket persistence", realPersistence.syncLiveMatches);
+    const syncRecent = schedule("Real cricket history", realPersistence.syncRecentMatches);
+    syncLive();
+    syncRecent();
+    realPersistenceTimer = setInterval(syncLive, 30000);
+    realPersistenceTimer.unref();
+    realHistoryTimer = setInterval(syncRecent, 10 * 60 * 1000);
     realHistoryTimer.unref();
   });
 }
@@ -460,13 +418,6 @@ async function shutdown() {
   clearInterval(heartbeatInterval);
   if (realPersistenceTimer) clearInterval(realPersistenceTimer);
   if (realHistoryTimer) clearInterval(realHistoryTimer);
-
-  simulatorEvents.off(BALL_COMMITTED, publishBall);
-  simulatorEvents.off(BALL_COMMITTED, handlePredictionSettlement);
-  simulatorEvents.off(BALL_COMMITTED, handleOverSettlement);
-  simulatorEvents.off(BALL_COMMITTED, handleCommentary);
-  simulatorEvents.off(BALL_COMMITTED, handleWicketPush);
-  simulatorEvents.off(BALL_COMMITTED, handleInningsSummary);
 
   for (const ws of wss.clients) {
     ws.close(1001, "Server shutting down");

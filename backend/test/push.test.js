@@ -8,7 +8,7 @@ process.env.VAPID_PUBLIC_KEY = "test-public";
 process.env.VAPID_PRIVATE_KEY = "test-private";
 
 const event = {
-  matchId: "demo",
+  matchId: "real",
   batsman: "A",
   bowler: "B",
   wicket: { isWicket: true, playerOut: "A" },
@@ -63,7 +63,7 @@ test("subscribe validates and saves", async () => {
     fetch(`http://127.0.0.1:${server.address().port}/subscribe`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ matchId: "demo", subscription: { endpoint, keys: { p256dh: "abc", auth: "def" } } }),
+      body: JSON.stringify({ matchId: "real", subscription: { endpoint, keys: { p256dh: "abc", auth: "def" } } }),
     });
   try {
     assert.equal((await post("https://evil.example/x")).status, 400);

@@ -8,7 +8,8 @@
     "make-admin": "node scripts/makeAdmin.js",
     "check:ai": "node scripts/checkAi.js",
     "dev": "nodemon server.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "cleanup:demo": "node scripts/cleanupSimulatorData.js"
   },
   "keywords": [],
   "author": "",

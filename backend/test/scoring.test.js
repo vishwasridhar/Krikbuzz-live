@@ -7,7 +7,6 @@ const {
   isInningsOver,
   calculateResult,
 } = require("../services/scoring");
-const { getSimulatorConfig } = require("../config/simulatorConfig");
 
 const teams = {
   home: { name: "Chennai Super Kings", shortName: "CSK" },
@@ -57,16 +56,6 @@ test("results: wickets, runs, tie and singular wording", () => {
     "CHENNAI SUPER KINGS WON BY 1 RUN",
   );
   assert.equal(result({ runs: 165 }, { runs: 165, wickets: 10 }), "MATCH TIED");
-});
-
-test("innings break defaults to none, so the demo stays live", () => {
-  const saved = process.env.INNINGS_BREAK_MS;
-  delete process.env.INNINGS_BREAK_MS;
-  try {
-    assert.equal(getSimulatorConfig().inningsBreakMs, 0);
-  } finally {
-    if (saved !== undefined) process.env.INNINGS_BREAK_MS = saved;
-  }
 });
 
 test("durations are readable", () => {

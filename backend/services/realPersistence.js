@@ -49,9 +49,11 @@ async function saveMatch(matchData, liveData) {
   const id = String(match.id);
   await RealMatch.updateOne({ externalMatchId: id }, { $set: {
     externalMatchId: id, description: match.description, series: match.series?.name || match.series,
-    format: match.format, status: liveData?.status || match.status,
+    format: match.format, ...((liveData?.status || match.status) && { status: liveData?.status || match.status }),
     statusCategory: match.status_category, isComplete: Boolean(match.is_complete),
-    team1: match.team1, team2: match.team2, live: liveData || null,
+    team1: match.team1, team2: match.team2,
+    // A sync without live data must not erase the live data already stored.
+    ...(liveData && { live: liveData }),
     result: match.result, venue: match.venue, rawMatch: match,
     sourceUpdatedAt: new Date(), lastSyncedAt: new Date()
   } }, { upsert: true });
@@ -99,6 +101,8 @@ async function syncRecentMatches() {
     try {
       await saveMatch(match, null);
       const result = await backfillMatch(match.id);
+      // Nothing fetched: leave it unmarked so a later run tries again.
+      if (!result.inningsFound) continue;
       await RealMatch.updateOne({ externalMatchId: String(match.id) }, { $set: { historyBackfilled: true, isComplete: true, lastSyncedAt: new Date() } });
       results.push(result);
     } catch (error) { console.warn(`Recent match archive ${match.id}:`, error.message); }

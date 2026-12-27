@@ -53,7 +53,7 @@ test("chat: {text} is saved, abuse is 422, sixth message is 429", async (t) => {
   assert.equal((await call("/chat", { text: "six" }, "fan")).status, 429);
 });
 
-test("ask returns an answer; simulate is admin only", async (t) => {
+test("ask returns an answer; the simulate route is gone", async (t) => {
   t.mock.method(User, "findById", (id) => chain({ _id: ID, name: id, role: id }));
   t.mock.method(Match, "findOne", () =>
     chain({
@@ -69,9 +69,7 @@ test("ask returns an answer; simulate is admin only", async (t) => {
   const answer = await call("/ask", { question: "who is the top scorer?" }, "fan");
   assert.equal(answer.status, 200);
   assert.equal(typeof (await answer.json()).answer, "string");
-  assert.equal((await call("/simulate", {})).status, 401);
-  assert.equal((await call("/simulate", {}, "fan")).status, 403);
-  assert.equal((await call("/simulate", {}, "admin")).status, 200);
+  assert.equal((await call("/simulate", {}, "admin")).status, 404);
 });
 
 test("over scoring: 10 for the right bucket, 3 for the next one", async (t) => {

@@ -45,7 +45,7 @@ const createPushRouter = ({ Model = PushSubscription, auth = authenticateToken }
       const { matchId, subscription } = req.body || {};
       const { endpoint, keys } = subscription || {};
       if (
-        !["demo", "real"].includes(matchId) ||
+        matchId !== "real" ||
         !isPushEndpoint(endpoint) ||
         !isKey(keys?.p256dh, 200) ||
         !isKey(keys?.auth, 100)
