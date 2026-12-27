@@ -417,7 +417,7 @@ function Admin({ match, call }) {
       setNote(
         (
           await call(
-            `https://krikbuzz-live-qqen.onrender.com/api/admin/match/${action}`,
+            `/api/admin/match/${action}`,
             {},
           )
         ).message,
