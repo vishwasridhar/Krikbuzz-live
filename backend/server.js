@@ -48,6 +48,14 @@ const {
 
 const { handleOverSettlement } = require("./services/overPredictions");
 const { startBallSimulator } = require("./services/ballSimulator");
+const realPersistence = require("./services/realPersistence");
+const RealMatch = require("./models/realMatch");
+const RealBall = require("./models/realBall");
+const RealCommentary = require("./models/realCommentary");
+const RealInningsSummary = require("./models/realInningsSummary");
+let realPersistenceTimer = null;
+let realHistoryTimer = null;
+let realPersistenceBusy = false;
 
 const {
   simulatorEvents,
@@ -92,6 +100,7 @@ app.use("/api/push", pushRoutes);
 app.use("/api/summaries", summaryRoutes);
 app.use("/api/live-scores", require("./routes/liveScores"));
 app.use("/api/real", require("./routes/real"));
+app.use("/api/real-history", require("./routes/realHistory"));
 
 // Admin test route
 app.get("/api/admin/test", authenticateToken, requireAdmin, (req, res) => {
@@ -373,7 +382,7 @@ async function startServer() {
   // The unique index must exist before the first prediction is accepted.
   await Prediction.init();
   // Unique indexes for chat numbering and one commentary per ball.
-  await Promise.all([ChatMessage.init(), ChatCounter.init(), Commentary.init(), PushSubscription.init(), InningsSummary.init(), OverPrediction.init()]);
+  await Promise.all([ChatMessage.init(), ChatCounter.init(), Commentary.init(), PushSubscription.init(), InningsSummary.init(), OverPrediction.init(), RealMatch.init(), RealBall.init(), RealCommentary.init(), RealInningsSummary.init()]);
 
   // Settle cycles that finished while settlement was missed.
   try {
@@ -396,6 +405,39 @@ async function startServer() {
     console.log(`WebSocket endpoint: ws://localhost:${PORT}/ws`);
 
     startBallSimulator();
+
+    // Persist genuine scraper data independently from the demo/simulator collections.
+    const syncRealData = async () => {
+      if (realPersistenceBusy || mongoose.connection.readyState !== 1 || !process.env.SCRAPER_URL) return;
+      realPersistenceBusy = true;
+      try {
+        const result = await realPersistence.syncLiveMatches();
+        if (result.length) console.log(`Real cricket persistence: synced ${result.length} live matches`);
+      } catch (error) {
+        console.error("Real cricket persistence error:", error.message);
+      } finally {
+        realPersistenceBusy = false;
+      }
+    };
+    syncRealData();
+    realPersistenceTimer = setInterval(syncRealData, 30000);
+    realPersistenceTimer.unref();
+
+    const archiveRecentMatches = async () => {
+      if (realPersistenceBusy || mongoose.connection.readyState !== 1 || !process.env.SCRAPER_URL) return;
+      realPersistenceBusy = true;
+      try {
+        const archived = await realPersistence.syncRecentMatches();
+        if (archived.length) console.log(`Real cricket history: archived ${archived.length} matches`);
+      } catch (error) {
+        console.error("Real cricket history archive error:", error.message);
+      } finally {
+        realPersistenceBusy = false;
+      }
+    };
+    archiveRecentMatches();
+    realHistoryTimer = setInterval(archiveRecentMatches, 10 * 60 * 1000);
+    realHistoryTimer.unref();
   });
 }
 
@@ -404,6 +446,8 @@ async function shutdown() {
   console.log("Shutting down server...");
 
   clearInterval(heartbeatInterval);
+  if (realPersistenceTimer) clearInterval(realPersistenceTimer);
+  if (realHistoryTimer) clearInterval(realHistoryTimer);
 
   simulatorEvents.off(BALL_COMMITTED, publishBall);
   simulatorEvents.off(BALL_COMMITTED, handlePredictionSettlement);
