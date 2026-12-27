@@ -90,6 +90,7 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/ask", askRoutes);
 app.use("/api/push", pushRoutes);
 app.use("/api/summaries", summaryRoutes);
+app.use("/api/live-scores", require("./routes/liveScores"));
 
 // Admin test route
 app.get("/api/admin/test", authenticateToken, requireAdmin, (req, res) => {
