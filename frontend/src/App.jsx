@@ -6,6 +6,7 @@ import Ask from "./Ask.jsx";
 import OverPredict from "./OverPredict.jsx";
 import WinnerPredict from "./WinnerPredict.jsx";
 import LiveScores from "./LiveScores.jsx";
+import RealExtras from "./RealExtras.jsx";
 import { readStore, writeStore } from "./store.js";
 import {
   alertsSupported,
@@ -13,6 +14,9 @@ import {
   enableAlerts,
   disableAlerts,
 } from "./alerts.js";
+
+// The simulator is hidden. Set VITE_SHOW_DEMO=true to bring it back.
+const SHOW_DEMO = import.meta.env.VITE_SHOW_DEMO === "true";
 
 const readSession = () => readStore("krikbuzz-session");
 
@@ -111,7 +115,7 @@ export default function App() {
           {session && (
             <>
               <b className="who">{session.user.name}</b>
-              {isAdmin && (
+              {SHOW_DEMO && isAdmin && (
                 <button
                   className="ghost"
                   aria-expanded={showAdmin}
@@ -137,6 +141,24 @@ export default function App() {
             Retrying…
           </p>
         )}
+        <LiveScores
+          extra={
+            SHOW_DEMO
+              ? null
+              : (m) => <RealExtras key={m.id} match={m} signedIn={Boolean(session)} call={call} />
+          }
+        />
+        {!SHOW_DEMO && session && <Alerts token={token} />}
+        {!SHOW_DEMO && (
+          <Chat
+            live={live}
+            signedIn={Boolean(session)}
+            me={session?.user.id}
+            expired={expired}
+          />
+        )}
+        {SHOW_DEMO && (
+          <>
         {isAdmin && showAdmin && <Admin match={match} call={call} />}
         <Scoreboard
           match={match}
@@ -146,7 +168,6 @@ export default function App() {
         />
         {session && match && <Alerts token={token} />}
         <Summaries list={live.summaries} />
-        <LiveScores />
         <div className="grid">
           <div className="col play">
             {!session && (
@@ -183,7 +204,10 @@ export default function App() {
             />
           </div>
         </div>
+          </>
+        )}
       </main>
+      {SHOW_DEMO && (
       <nav className="tabs" aria-label="Sections">
         {[
           ["live", "Commentary"],
@@ -195,7 +219,8 @@ export default function App() {
           </button>
         ))}
       </nav>
-      {wicket && (
+      )}
+      {SHOW_DEMO && wicket && (
         <div className="wicket-flash" key={wicket.seq} role="alert">
           <strong>WICKET!</strong>
           <span>{wicket.wicket.playerOut || wicket.batsman} is out</span>

@@ -38,7 +38,7 @@ export async function enableAlerts(token) {
 }
 
 const saveSubscription = (token, subscription) =>
-  api("/api/push/subscribe", { token, body: { matchId: "demo", subscription } });
+  api("/api/push/subscribe", { token, body: { matchId: import.meta.env.VITE_SHOW_DEMO === "true" ? "demo" : "real", subscription } });
 
 // The browser can be subscribed while the server has no record (a failed save
 // or a cleared database), so save it again. True means alerts are really on.
