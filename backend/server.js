@@ -47,7 +47,6 @@ const {
 } = require("./services/predictionScoring");
 
 const { handleOverSettlement } = require("./services/overPredictions");
-const { startBallSimulator } = require("./services/ballSimulator");
 const realPersistence = require("./services/realPersistence");
 const RealMatch = require("./models/realMatch");
 const RealBall = require("./models/realBall");
@@ -381,8 +380,22 @@ async function startServer() {
 
   // The unique index must exist before the first prediction is accepted.
   await Prediction.init();
-  // Unique indexes for chat numbering and one commentary per ball.
+  // Unique indexes for chat numbering and real-cricket persistence.
   await Promise.all([ChatMessage.init(), ChatCounter.init(), Commentary.init(), PushSubscription.init(), InningsSummary.init(), OverPrediction.init(), RealMatch.init(), RealBall.init(), RealCommentary.init(), RealInningsSummary.init()]);
+
+  // Remove only the old simulator match and its dependent simulator records.
+  // Real cricket data lives in realMatches/realBalls/realCommentaries/realInningsSummaries
+  // and is deliberately not touched.
+  const oldDemo = await Match.findOne({ matchId: "demo" }).select("_id").lean();
+  if (oldDemo) {
+    await Promise.all([
+      Ball.deleteMany({ matchId: oldDemo._id }),
+      Commentary.deleteMany({ match: oldDemo._id }),
+      InningsSummary.deleteMany({ match: oldDemo._id }),
+    ]);
+    await Match.deleteOne({ _id: oldDemo._id, matchId: "demo" });
+    console.log("Removed legacy demo simulator data from MongoDB.");
+  }
 
   // Settle cycles that finished while settlement was missed.
   try {
@@ -404,9 +417,8 @@ async function startServer() {
     console.log(`Server running on port ${PORT}`);
     console.log(`WebSocket endpoint: ws://localhost:${PORT}/ws`);
 
-    startBallSimulator();
-
-    // Persist genuine scraper data independently from the demo/simulator collections.
+    // The demo ball simulator is intentionally disabled in production.
+    // Persist genuine scraper data independently from simulator collections.
     const syncRealData = async () => {
       if (realPersistenceBusy || mongoose.connection.readyState !== 1 || !process.env.SCRAPER_URL) return;
       realPersistenceBusy = true;

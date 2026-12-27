@@ -3,9 +3,7 @@ const router = express.Router();
 
 const Match = require("../models/match");
 const Ball = require("../models/ball");
-const { ensureDemoMatch } = require("../services/demoMatch");
 const { formatOvers } = require("../services/scoring");
-const { getSimulatorConfig } = require("../config/simulatorConfig");
 
 // Overs are derived from legal balls for the response; they are not stored.
 const withOvers = (score) =>
@@ -33,15 +31,13 @@ const toScoreboard = (document) => {
 // Return all available matches.
 router.get("/", async (req, res, next) => {
   try {
-    // Create the default CSK vs MI demo match if it doesn't exist.
-    await ensureDemoMatch();
-
-    const matches = await Match.find().sort({ createdAt: -1 });
+    // Never expose legacy simulator records through the production matches API.
+    const matches = await Match.find({ matchId: { $ne: "demo" } }).sort({ createdAt: -1 });
 
     return res.status(200).json({
       success: true,
       count: matches.length,
-      autoRestart: getSimulatorConfig().autoRestart,
+      autoRestart: false,
       matches: matches.map(toScoreboard),
     });
   } catch (error) {
