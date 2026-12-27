@@ -10,7 +10,7 @@ export default function WinnerPredict({ call, match }) {
 
   const predict = async (predictedWinner) => {
     try {
-      await call("https://krikbuzz-live-qqen.onrender.com/api/predictions", {
+      await call("/api/predictions", {
         matchId: match.matchId,
         predictedWinner,
       });

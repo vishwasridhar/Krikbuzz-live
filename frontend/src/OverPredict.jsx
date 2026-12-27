@@ -12,7 +12,7 @@ export default function OverPredict({ call, match }) {
   const predict = async (bucket) => {
     try {
       await call(
-        `https://krikbuzz-live-qqen.onrender.com/api/matches/${match.matchId}/predictions`,
+        `/api/matches/${match.matchId}/predictions`,
         { innings, over, bucket },
       );
       setMessage(`Saved: ${bucket} runs in over ${over + 1}.`);

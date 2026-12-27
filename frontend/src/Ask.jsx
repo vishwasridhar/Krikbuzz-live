@@ -8,7 +8,7 @@ const VOICE_ERRORS = {
   network: "Voice needs an internet connection.",
 };
 
-export default function Ask({ call }) {
+export default function Ask({ call, path = "/api/ask", body = { matchId: "demo" } }) {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [voiceError, setVoiceError] = useState("");
@@ -37,10 +37,7 @@ export default function Ask({ call }) {
     setBusy(true);
     setAnswer("");
     try {
-      const data = await call(
-        "https://krikbuzz-live-qqen.onrender.com/api/ask",
-        { matchId: "demo", question: text },
-      );
+      const data = await call(path, { ...body, question: text });
       if (!alive.current) return;
       setAnswer(data.answer);
       if (aloud) speak(data.answer);
